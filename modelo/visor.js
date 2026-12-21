@@ -1,0 +1,184 @@
+// Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { escena, techo, VISTAS, ACABADOS, pisoReal } from './frente.js';
+
+const lienzo = document.getElementById('lienzo');
+const r = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true });
+r.setPixelRatio(Math.min(devicePixelRatio, 2));
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+r.toneMapping = THREE.ACESFilmicToneMapping;
+escena.traverse(o => { if (o.isDirectionalLight) o.shadow.mapSize.set(2048, 2048); }); // 4096 pesa demasiado en el celular
+
+const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 600);
+const orbita = new OrbitControls(camara, lienzo);
+orbita.enableDamping = true;
+orbita.maxPolarAngle = Math.PI / 2 - 0.02; // no bajar del suelo
+orbita.minDistance = 2; orbita.maxDistance = 260;
+orbita.enablePan = false; // con dos dedos el iPhone corría el centro y se perdía la casa
+
+let sucio = true;
+const pintar = () => { sucio = true; };
+orbita.addEventListener('change', pintar);
+
+function tamaño() {
+  const w = innerWidth, h = innerHeight;
+  r.setSize(w, h, false);
+  camara.aspect = w / h;
+  camara.updateProjectionMatrix();
+  pintar();
+}
+addEventListener('resize', tamaño);
+document.addEventListener('visibilitychange', pintar); // al volver de otra app
+lienzo.addEventListener('webglcontextrestored', pintar);
+tamaño();
+
+const estado = document.getElementById('estado');
+const avisar = texto => { estado.textContent = texto; };
+
+const NOMBRES = { '': 'Afuera', '#interior': 'Desde arriba, sin techo', '#terreno': 'Terreno' };
+const bVistas = document.querySelectorAll('button[data-vista]');
+function irA(clave) {
+  salirDeCaminar();
+  for (const b of bVistas) b.setAttribute('aria-pressed', String(b.dataset.vista === clave));
+  const [fov, desde, hacia] = VISTAS[clave];
+  camara.fov = Math.max(fov, 40); camara.updateProjectionMatrix(); // en el celular vertical hace falta más campo
+  camara.position.set(...desde);
+  orbita.target.set(...hacia);
+  orbita.update();
+  pintar();
+}
+
+// Techo
+const bTecho = document.getElementById('b-techo');
+function ponerTecho(visible) {
+  techo.visible = visible;
+  bTecho.setAttribute('aria-pressed', String(!visible));
+  pintar();
+}
+bTecho.addEventListener('click', () => ponerTecho(!techo.visible));
+
+// Caminar: altura de los ojos 1.60; mirar arrastrando; moverse con los botones o con las flechas / WASD
+// shortcut: sin choques con las paredes; se puede atravesarlas
+const OJOS = 1.6, PASO = 1.4, GIRO = 1.6; // m/s y rad/s
+const AYUDA_LIBRE = 'Vista libre: arrastra o usa las flechas para girar y acercar.';
+const AYUDA_CAMINAR = 'Caminando: avanza y gira con las flechas; arrastra para mirar arriba o abajo. Escape para salir.';
+let caminando = false, rumbo = 0, cabeceo = 0;
+const mando = { adelante: 0, atras: 0, izq: 0, der: 0 };
+const pad = document.getElementById('pad');
+const bCaminar = document.getElementById('b-caminar');
+
+function entrarACaminar() {
+  caminando = true;
+  orbita.enabled = false;
+  camara.position.set(5.9, OJOS, 1.6); // en el portal, frente a la puerta principal
+  rumbo = 0; cabeceo = 0;
+  camara.fov = 60; camara.updateProjectionMatrix();
+  ponerTecho(true);
+  bCaminar.setAttribute('aria-pressed', 'true');
+  for (const b of bVistas) b.setAttribute('aria-pressed', 'false');
+  avisar(AYUDA_CAMINAR);
+  pintar();
+}
+function salirDeCaminar() {
+  if (!caminando) return;
+  caminando = false;
+  orbita.enabled = true;
+  for (const k in mando) mando[k] = 0;
+  bCaminar.setAttribute('aria-pressed', 'false');
+}
+bCaminar.addEventListener('click', () => (caminando ? irA('') : entrarACaminar()));
+
+// Mirar arrastrando (dedo o mouse) mientras se camina
+let arrastre = null;
+lienzo.addEventListener('pointerdown', e => { if (caminando && !arrastre) { arrastre = [e.clientX, e.clientY, e.pointerId]; lienzo.setPointerCapture(e.pointerId); } });
+lienzo.addEventListener('pointermove', e => {
+  if (!caminando || !arrastre || e.pointerId !== arrastre[2]) return;
+  rumbo += (e.clientX - arrastre[0]) * 0.005;
+  cabeceo = Math.max(-1.2, Math.min(1.2, cabeceo - (e.clientY - arrastre[1]) * 0.005));
+  arrastre = [e.clientX, e.clientY, e.pointerId];
+  pintar();
+});
+for (const ev of ['pointerup', 'pointercancel']) lienzo.addEventListener(ev, e => { if (arrastre?.[2] === e.pointerId) arrastre = null; });
+
+// Botones del pad: se mantienen apretados
+for (const b of pad.querySelectorAll('button[data-mando]')) {
+  const k = b.dataset.mando;
+  const soltar = () => { mando[k] = 0; };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); mando[k] = 1; b.setPointerCapture(e.pointerId); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, soltar);
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mando[k] = 1; } });
+  b.addEventListener('keyup', soltar);
+  b.addEventListener('blur', soltar);
+  b.addEventListener('click', e => { if (e.detail === 0) mover(k, 0.35); }); // VoiceOver y teclado mandan click sin presión: un paso fijo
+}
+// Mueve según el botón k durante t segundos: caminando avanza o gira; en la vista libre gira alrededor o acerca
+function mover(k, t) {
+  const signo = k === 'adelante' || k === 'der' ? 1 : -1;
+  if (caminando) {
+    if (k === 'izq' || k === 'der') rumbo += signo * GIRO * t;
+    else { camara.position.x += Math.sin(rumbo) * signo * PASO * t; camara.position.z -= Math.cos(rumbo) * signo * PASO * t; }
+  } else {
+    const d = camara.position.clone().sub(orbita.target);
+    if (k === 'izq' || k === 'der') d.applyAxisAngle(new THREE.Vector3(0, 1, 0), signo * GIRO * t);
+    else d.setLength(THREE.MathUtils.clamp(d.length() * (1 - signo * 0.9 * t), orbita.minDistance, orbita.maxDistance));
+    camara.position.copy(orbita.target).add(d);
+    orbita.update();
+  }
+  pintar();
+}
+const TECLAS = { ArrowUp: 'adelante', KeyW: 'adelante', ArrowDown: 'atras', KeyS: 'atras', ArrowLeft: 'izq', KeyA: 'izq', ArrowRight: 'der', KeyD: 'der' };
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && caminando) { if (pad.contains(document.activeElement)) bCaminar.focus(); irA(''); return; }
+  if (!TECLAS[e.code] || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('#pad button, select, summary')) return;
+  e.preventDefault(); mando[TECLAS[e.code]] = 1;
+});
+addEventListener('keyup', e => { if (TECLAS[e.code]) mando[TECLAS[e.code]] = 0; });
+addEventListener('blur', () => { for (const k in mando) mando[k] = 0; }); // tecla soltada en otra ventana
+
+// Vistas fijas
+for (const b of document.querySelectorAll('button[data-vista]')) b.addEventListener('click', () => {
+  irA(b.dataset.vista);
+  ponerTecho(b.dataset.vista !== '#interior');
+  avisar(`Vista: ${NOMBRES[b.dataset.vista]}. ${AYUDA_LIBRE}`);
+});
+
+// Acabados para probar: color, aspereza (0 brillante, 1 mate) y brillo metálico
+const OPCIONES = {
+  piso: {
+    'Como está hoy': null, 'Porcelanato claro': [0xeeebe4, 0.2, 0], 'Porcelanato gris': [0x9a9893, 0.25, 0],
+    'Madera (vinil o laminado)': [0x9b6b43, 0.6, 0], 'Microcemento': [0xb7b2a8, 0.85, 0], 'Resina epóxica gris': [0x8d9296, 0.08, 0.1],
+  },
+  meseta: {
+    'Losa gris actual': [0xa7adb3, 0.5, 0], 'Granito negro': [0x2b2b2d, 0.15, 0], 'Cuarzo blanco': [0xf2f0ea, 0.15, 0],
+    'Madera': [0x8a5a35, 0.55, 0], 'Acero inoxidable': [0xc4c8cc, 0.3, 0.3],
+  },
+};
+for (const [parte, lista] of Object.entries(OPCIONES)) {
+  const sel = document.getElementById('s-' + parte);
+  for (const nombre of Object.keys(lista)) sel.add(new Option(nombre, nombre));
+  sel.addEventListener('change', () => {
+    if (parte === 'piso') pisoReal.visible = lista[sel.value] === null;
+    const [color, aspereza, metal] = lista[sel.value] ?? [0xd9d2c4, 0.45, 0];
+    Object.assign(ACABADOS[parte], { roughness: aspereza, metalness: metal });
+    ACABADOS[parte].color.setHex(color);
+    avisar(`${parte === 'piso' ? 'Piso' : 'Meseta de la cocina'}: ${sel.value}.`);
+    pintar();
+  });
+}
+
+const reloj = new THREE.Clock();
+r.setAnimationLoop(() => {
+  const dt = Math.min(reloj.getDelta(), 0.1);
+  for (const k in mando) if (mando[k]) mover(k, dt);
+  if (caminando) {
+    camara.position.y = OJOS;
+    camara.rotation.set(cabeceo, -rumbo, 0, 'YXZ');
+  } else if (orbita.update()) sucio = true;
+  if (!sucio) return; // solo se dibuja cuando algo cambia, para no gastar batería
+  sucio = false;
+  r.render(escena, camara);
+});
+
+irA('');
+avisar(AYUDA_LIBRE);

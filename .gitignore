@@ -1,0 +1,12 @@
+# Repo público: solo el visor y el código del modelo. Fotos, KML (ubicación), medidas y planos quedan fuera
+/*
+!/.gitignore
+!/index.html
+!/modelo/
+/modelo/*
+!/modelo/*.js
+!/modelo/*.css
+!/modelo/visor.html
+!/modelo/construir_visor.py
+!/modelo/package.json
+!/modelo/package-lock.json

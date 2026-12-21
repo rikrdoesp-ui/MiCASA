@@ -1,0 +1,12 @@
+{
+  "name": "casa-padres-modelo",
+  "private": true,
+  "description": "Modelo 3D de la casa y visor interactivo",
+  "scripts": {
+    "visor": "uv run --no-project python construir_visor.py"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "three": "0.170.0"
+  }
+}

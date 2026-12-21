@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Casa 3D">
+<meta name="theme-color" content="#1f2a33">
+<title>Casa de los padres en 3D</title>
+<style>__ESTILO__</style>
+</head>
+<body>
+<canvas id="lienzo" role="img" aria-label="Modelo 3D de la casa" aria-describedby="descripcion"></canvas>
+<header class="barra">
+  <h1>Casa en 3D</h1>
+  <nav aria-label="Vistas y modos">
+    <button type="button" data-vista="">Afuera</button>
+    <button type="button" data-vista="#interior">Desde arriba</button>
+    <button type="button" data-vista="#terreno">Terreno</button>
+    <button type="button" id="b-techo" aria-pressed="false">Sin techo</button>
+    <button type="button" id="b-caminar" aria-pressed="false">Caminar</button>
+  </nav>
+  <p id="estado" class="estado" role="status" aria-live="polite"></p>
+</header>
+<div class="abajo">
+<div class="paneles">
+<details class="acabados">
+  <summary>Probar acabados ▾</summary>
+  <label>Piso de adentro <select id="s-piso"></select></label>
+  <label>Meseta de la cocina <select id="s-meseta"></select></label>
+</details>
+<details class="acabados">
+  <summary>Descripción ▾</summary>
+  <div id="descripcion">
+    <p>Casa de una planta de 9.56 m de frente por 12.90 m de fondo, con portal de 2.40 m al frente y terraza techada de 6.00 por 4.60 m atrás.</p>
+    <p>Por la puerta principal se entra a la sala y comedor. A la derecha, dos cuartos y un baño; al fondo, el pasillo hacia la puerta del lado derecho y el cuarto de atrás.</p>
+    <p>A la izquierda está el cuarto principal, de unos 3.4 por 6.9 m, con su baño. Detrás del arco del comedor está la cocina en L.</p>
+    <p>El terreno mide unos 4,098 m². La casa queda en la parte angosta, junto a la calle.</p>
+  </div>
+</details>
+</div>
+<div id="pad" class="pad" role="group" aria-label="Controles de movimiento">
+  <button type="button" data-mando="adelante" aria-label="Avanzar">▲</button>
+  <button type="button" data-mando="izq" aria-label="Girar a la izquierda">◀</button>
+  <button type="button" data-mando="atras" aria-label="Retroceder">▼</button>
+  <button type="button" data-mando="der" aria-label="Girar a la derecha">▶</button>
+</div>
+</div>
+<noscript><p class="estado">Este visor necesita JavaScript.</p></noscript>
+<script>__SCRIPT__</script>
+</body>
+</html>
