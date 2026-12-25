@@ -10,11 +10,11 @@ r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
 r.toneMapping = THREE.ACESFilmicToneMapping;
 escena.traverse(o => { if (o.isDirectionalLight) o.shadow.mapSize.set(2048, 2048); }); // 4096 pesa demasiado en el celular
 
-const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 600);
+const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 800);
 const orbita = new OrbitControls(camara, lienzo);
 orbita.enableDamping = true;
 orbita.maxPolarAngle = Math.PI / 2 - 0.02; // no bajar del suelo
-orbita.minDistance = 2; orbita.maxDistance = 260;
+orbita.minDistance = 2; orbita.maxDistance = 400;
 orbita.enablePan = false; // con dos dedos el iPhone corría el centro y se perdía la casa
 
 let sucio = true;
@@ -45,6 +45,10 @@ function irA(clave) {
   camara.fov = Math.max(fov, 40); camara.updateProjectionMatrix(); // en el celular vertical hace falta más campo
   camara.position.set(...desde);
   orbita.target.set(...hacia);
+  // Las vistas se encuadraron en 16:9; en una pantalla más angosta la cámara se aleja para que la casa quepa entera
+  const tan = g => Math.tan(THREE.MathUtils.degToRad(g / 2));
+  const alejar = Math.max(1, tan(fov) * (16 / 9) / (tan(camara.fov) * camara.aspect));
+  camara.position.sub(orbita.target).multiplyScalar(alejar).add(orbita.target);
   orbita.update();
   pintar();
 }
@@ -61,8 +65,8 @@ bTecho.addEventListener('click', () => ponerTecho(!techo.visible));
 // Caminar: altura de los ojos 1.60; mirar arrastrando; moverse con los botones o con las flechas / WASD
 // shortcut: sin choques con las paredes; se puede atravesarlas
 const OJOS = 1.6, PASO = 1.4, GIRO = 1.6; // m/s y rad/s
-const AYUDA_LIBRE = 'Vista libre: arrastra o usa las flechas para girar y acercar.';
-const AYUDA_CAMINAR = 'Caminando: avanza y gira con las flechas; arrastra para mirar arriba o abajo. Escape para salir.';
+const AYUDA_LIBRE = 'Arrastra o usa las flechas para girar y acercar.';
+const AYUDA_CAMINAR = 'Caminando: muévete con las flechas y arrastra para mirar. Toca Caminar para salir.';
 let caminando = false, rumbo = 0, cabeceo = 0;
 const mando = { adelante: 0, atras: 0, izq: 0, der: 0 };
 const pad = document.getElementById('pad');
@@ -71,7 +75,7 @@ const bCaminar = document.getElementById('b-caminar');
 function entrarACaminar() {
   caminando = true;
   orbita.enabled = false;
-  camara.position.set(5.9, OJOS, 1.6); // en el portal, frente a la puerta principal
+  camara.position.set(5.0, OJOS, -0.5); // recién entrando a la sala, mirando hacia el arco
   rumbo = 0; cabeceo = 0;
   camara.fov = 60; camara.updateProjectionMatrix();
   ponerTecho(true);
@@ -140,7 +144,7 @@ addEventListener('blur', () => { for (const k in mando) mando[k] = 0; }); // tec
 for (const b of document.querySelectorAll('button[data-vista]')) b.addEventListener('click', () => {
   irA(b.dataset.vista);
   ponerTecho(b.dataset.vista !== '#interior');
-  avisar(`Vista: ${NOMBRES[b.dataset.vista]}. ${AYUDA_LIBRE}`);
+  avisar(`${NOMBRES[b.dataset.vista]}. ${AYUDA_LIBRE}`);
 });
 
 // Acabados para probar: color, aspereza (0 brillante, 1 mate) y brillo metálico

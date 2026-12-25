@@ -6,46 +6,55 @@
 <meta http-equiv="Content-Security-Policy" content="__CSP__">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Casa 3D">
-<meta name="theme-color" content="#1f2a33">
+<meta name="theme-color" content="#1c252d">
 <title>Casa de los padres en 3D</title>
 <style>__ESTILO__</style>
 </head>
 <body>
+<svg class="simbolos" width="0" height="0" aria-hidden="true">
+  <symbol id="i-arriba" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></symbol>
+  <symbol id="i-abajo" viewBox="0 0 24 24"><path d="M12 5v14M5.5 12.5 12 19l6.5-6.5"/></symbol>
+  <symbol id="i-izq" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-der" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+  <symbol id="i-flecha" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+</svg>
 <canvas id="lienzo" role="img" aria-label="Modelo 3D de la casa" aria-describedby="descripcion"></canvas>
 <header class="barra">
   <h1>Casa en 3D</h1>
-  <nav aria-label="Vistas y modos">
+  <nav class="vistas" aria-label="Vistas">
     <button type="button" data-vista="">Afuera</button>
     <button type="button" data-vista="#interior">Desde arriba</button>
     <button type="button" data-vista="#terreno">Terreno</button>
-    <button type="button" id="b-techo" aria-pressed="false">Sin techo</button>
-    <button type="button" id="b-caminar" aria-pressed="false">Caminar</button>
   </nav>
   <p id="estado" class="estado" role="status" aria-live="polite"></p>
 </header>
 <div class="abajo">
-<div class="paneles">
-<details class="acabados">
-  <summary>Probar acabados ▾</summary>
-  <label>Piso de adentro <select id="s-piso"></select></label>
-  <label>Meseta de la cocina <select id="s-meseta"></select></label>
-</details>
-<details class="acabados">
-  <summary>Descripción ▾</summary>
-  <div id="descripcion">
-    <p>Casa de una planta de 9.56 m de frente por 12.90 m de fondo, con portal de 2.40 m al frente y terraza techada de 6.00 por 4.60 m atrás.</p>
-    <p>Por la puerta principal se entra a la sala y comedor. A la derecha, dos cuartos y un baño; al fondo, el pasillo hacia la puerta del lado derecho y el cuarto de atrás.</p>
-    <p>A la izquierda está el cuarto principal, de unos 3.4 por 6.9 m, con su baño. Detrás del arco del comedor está la cocina en L.</p>
-    <p>El terreno mide unos 4,098 m². La casa queda en la parte angosta, junto a la calle.</p>
+  <div class="herramientas">
+    <button type="button" id="b-caminar" aria-pressed="false">Caminar</button>
+    <button type="button" id="b-techo" aria-pressed="false">Sin techo</button>
+    <details class="hoja" name="hoja">
+      <summary>Acabados<svg class="ic" aria-hidden="true"><use href="#i-flecha"/></svg></summary>
+      <div class="hoja-cuerpo">
+        <label>Piso de adentro <select id="s-piso"></select></label>
+        <label>Meseta de la cocina <select id="s-meseta"></select></label>
+      </div>
+    </details>
+    <details class="hoja" name="hoja">
+      <summary>Descripción<svg class="ic" aria-hidden="true"><use href="#i-flecha"/></svg></summary>
+      <div class="hoja-cuerpo" id="descripcion">
+        <p>Casa de una planta de 9.56 m de frente por 12.90 m de fondo, con portal de 2.40 m al frente y terraza techada de 6.00 por 4.60 m atrás.</p>
+        <p>Por la puerta principal se entra a la sala y comedor. A la derecha, dos cuartos y un baño; al fondo, el pasillo hacia la puerta del lado derecho y el cuarto de atrás.</p>
+        <p>A la izquierda está el cuarto principal, de unos 3.4 por 6.9 m, con su baño. Detrás del arco del comedor está la cocina en L.</p>
+        <p>El terreno mide unos 4,098 m². La casa queda en la parte angosta, junto a la calle.</p>
+      </div>
+    </details>
   </div>
-</details>
-</div>
-<div id="pad" class="pad" role="group" aria-label="Controles de movimiento">
-  <button type="button" data-mando="adelante" aria-label="Avanzar">▲</button>
-  <button type="button" data-mando="izq" aria-label="Girar a la izquierda">◀</button>
-  <button type="button" data-mando="atras" aria-label="Retroceder">▼</button>
-  <button type="button" data-mando="der" aria-label="Girar a la derecha">▶</button>
-</div>
+  <div id="pad" class="pad" role="group" aria-label="Controles de movimiento">
+    <button type="button" data-mando="adelante" aria-label="Avanzar"><svg class="ic" aria-hidden="true"><use href="#i-arriba"/></svg></button>
+    <button type="button" data-mando="izq" aria-label="Girar a la izquierda"><svg class="ic" aria-hidden="true"><use href="#i-izq"/></svg></button>
+    <button type="button" data-mando="atras" aria-label="Retroceder"><svg class="ic" aria-hidden="true"><use href="#i-abajo"/></svg></button>
+    <button type="button" data-mando="der" aria-label="Girar a la derecha"><svg class="ic" aria-hidden="true"><use href="#i-der"/></svg></button>
+  </div>
 </div>
 <noscript><p class="estado">Este visor necesita JavaScript.</p></noscript>
 <script>__SCRIPT__</script>
