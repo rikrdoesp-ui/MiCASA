@@ -1,7 +1,7 @@
 // Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { escena, techo, VISTAS, ACABADOS, pisoReal } from './frente.js';
+import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, cabe } from './frente.js';
 
 const lienzo = document.getElementById('lienzo');
 const r = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true });
@@ -170,6 +170,66 @@ for (const [parte, lista] of Object.entries(OPCIONES)) {
     pintar();
   });
 }
+
+// Ventanas: mover de a 10 cm, quitar y devolver. Izquierda y derecha son vistas desde afuera
+// shortcut: los cambios se pierden al recargar, y no se revisa si la ventana cae sobre un tabique de adentro
+const lista = paredes.flatMap(p => p.ventanas.map(v => ({ p, v, hoy: { ...v } })));
+const sVentana = document.getElementById('s-ventana'), bQuitar = document.getElementById('b-quitar'), hVentanas = document.getElementById('h-ventanas');
+lista.forEach(({ v }, i) => sVentana.add(new Option(v.nombre, i)));
+const marca = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 0.12)), new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false }));
+marca.renderOrder = 1; marca.visible = false;
+const elegida = () => lista[sVentana.value];
+const metros = n => n.toFixed(2) + ' m';
+function marcar() {
+  const { p, v } = elegida();
+  p.nodo.add(marca);
+  marca.position.set(v.x + v.w / 2, v.y + v.h / 2, 0); marca.scale.set(v.w + 0.08, v.h + 0.08, 1);
+  marca.visible = hVentanas.open;
+  bQuitar.textContent = v.quitada ? 'Volver a ponerla' : 'Quitar';
+  pintar();
+}
+// Cámara afuera, frente a la ventana elegida; del lado izquierdo mira por encima del muro y del seto
+let xVista = 0; // dónde estaba la ventana al encuadrarla
+function mirarVentana() {
+  if (caminando) return; // que abrir el panel no lo saque de adentro
+  const { p, v } = elegida();
+  irA(''); ponerTecho(true);
+  for (const b of bVistas) b.setAttribute('aria-pressed', 'false');
+  const [lejos, alto] = v.nombre.startsWith('Izquierda') ? [5, 3.6] : v.nombre.startsWith('Atrás') ? [4, 0.3] : [5.5, 0.5];
+  p.nodo.updateWorldMatrix(true, false);
+  orbita.target.copy(p.nodo.localToWorld(new THREE.Vector3(v.x + v.w / 2, v.y + v.h / 2, 0)));
+  camara.position.copy(p.nodo.localToWorld(new THREE.Vector3(v.x + v.w / 2, v.y + v.h / 2 + alto, lejos)));
+  camara.fov = 60; camara.updateProjectionMatrix();
+  // El panel tapa la mitad de abajo en el celular: se mira un poco más abajo para que la ventana quede arriba
+  if (camara.aspect < 1) orbita.target.y -= 0.27 * lejos;
+  xVista = v.x;
+  orbita.update();
+}
+const decir = ({ v }, extra = '') => avisar(`${v.nombre}${extra}. A ${metros(v.x)} de la esquina izquierda y ${metros(v.y - (v.piso ?? 0))} del piso.`);
+hVentanas.addEventListener('toggle', () => { if (hVentanas.open) { mirarVentana(); decir(elegida()); } marcar(); });
+sVentana.addEventListener('change', () => { mirarVentana(); marcar(); decir(elegida(), elegida().v.quitada ? ', quitada' : ''); });
+for (const b of document.querySelectorAll('button[data-paso]')) b.addEventListener('click', () => {
+  const e = elegida(), [dx, dy] = b.dataset.paso.split(',').map(Number);
+  if (e.v.quitada) { avisar('Esa ventana está quitada. Vuelve a ponerla para moverla.'); return; }
+  const nueva = { ...e.v, x: e.v.x + dx * 0.1, y: e.v.y + dy * 0.1 };
+  if (!cabe(e.p, nueva)) { avisar('No cabe más hacia ese lado: topa con otra abertura, el techo o el borde de la pared.'); return; }
+  Object.assign(e.v, nueva); levantar(e.p);
+  if (Math.abs(nueva.x - xVista) > 0.8) mirarVentana(); // que no se salga de la pantalla
+  marcar(); // levantar vacía la pared, también la marca
+  decir(e);
+});
+bQuitar.addEventListener('click', () => {
+  const e = elegida();
+  if (e.v.quitada && !cabe(e.p, e.v)) { avisar('No se puede volver a poner: otra ventana ocupa ese sitio. Mueve esa primero.'); return; }
+  e.v.quitada = !e.v.quitada;
+  levantar(e.p); marcar();
+  avisar(`${e.v.nombre}: ${e.v.quitada ? 'quitada' : 'puesta otra vez'}.`);
+});
+document.getElementById('b-restaurar').addEventListener('click', () => {
+  for (const { v, hoy } of lista) Object.assign(v, { quitada: false }, hoy);
+  paredes.forEach(levantar); marcar();
+  avisar('Todas las ventanas están como hoy.');
+});
 
 const reloj = new THREE.Clock();
 r.setAnimationLoop(() => {

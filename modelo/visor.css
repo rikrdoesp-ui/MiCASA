@@ -37,6 +37,11 @@ summary::-webkit-details-marker { display: none; }
 .hoja-cuerpo { position: absolute; left: 0; bottom: calc(100% + 8px); width: min(340px, 100%); max-height: 45vh; overflow: auto; display: grid; gap: 12px; padding: 14px; background: var(--capa); border-radius: 14px; box-shadow: var(--sombra); }
 label { display: grid; gap: 6px; font-size: 0.875rem; color: var(--suave); }
 select { width: 100%; font-size: 16px; padding: 8px 10px; } /* menos de 16px hace que Safari amplíe la página */
+.mover { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mover button { padding: 0; }
+.mover .ic, .hoja[open] .mover .ic { width: 22px; height: 22px; transform: none; }
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dos button { padding-inline: 6px; }
 #descripcion p { margin: 0; font-size: 0.9375rem; line-height: 1.5; }
 
 .pad { display: grid; grid-template-columns: repeat(3, 56px); grid-auto-rows: 56px; gap: 6px; flex: none; }
@@ -55,6 +60,10 @@ select { width: 100%; font-size: 16px; padding: 8px 10px; } /* menos de 16px hac
   .pad { grid-template-columns: repeat(3, 52px); grid-auto-rows: 52px; }
 }
 @media (max-width: 360px) { .pad { grid-template-columns: repeat(3, 44px); grid-auto-rows: 44px; } }
+/* Celular bajito: con el panel de ventanas abierto se esconde lo demás para que la ventana se vea */
+@media (max-width: 640px) and (max-height: 740px) {
+  .herramientas:has(#h-ventanas[open]) > :not(#h-ventanas), .abajo:has(#h-ventanas[open]) .pad { display: none; }
+}
 /* Zoom de 400% o pantalla muy baja */
 @media (max-height: 300px) { h1, .estado { position: absolute; clip-path: inset(50%); } button, summary { min-height: 36px; padding-block: 4px; } .herramientas { gap: 3px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

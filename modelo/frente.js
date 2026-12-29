@@ -6,9 +6,9 @@ import { ponerEntorno, bloqueVisto } from './entorno.js';
 const LARGO = 9.56, ALTO_PARED = 2.80;
 const DESNIVEL = 0.05; // el piso baja a la izquierda de la segunda columna
 const VENTANAS = [
-  { x: 0.75, y: 1.07 - DESNIVEL, w: 1.00, h: 1.00 },
-  { x: 3.76, y: 0.76, w: 1.20, h: 1.20 },
-  { x: 7.43, y: 1.00, w: 1.00, h: 1.00 },
+  { nombre: 'Frente: cuarto principal', piso: -DESNIVEL, x: 0.75, y: 1.07 - DESNIVEL, w: 1.00, h: 1.00 },
+  { nombre: 'Frente: sala', x: 3.76, y: 0.76, w: 1.20, h: 1.20 },
+  { nombre: 'Frente: cuarto 1', x: 7.43, y: 1.00, w: 1.00, h: 1.00 },
 ];
 const PUERTAS = [{ x: 2.35, y: -DESNIVEL, w: 0.96, h: 2.10 }, { x: 5.41, w: 1.00, h: 2.10 }];
 
@@ -16,9 +16,9 @@ const PUERTAS = [{ x: 2.35, y: -DESNIVEL, w: 0.96, h: 2.10 }, { x: 5.41, w: 1.00
 const FONDO_CASA = 4.80 + 3.80 + 4.30, ALTO_CUMBRERA = 3.30, ALTO_ATRAS = 2.20; // medido
 const CUMBRERA = 3.80; // estimado: distancia de la esquina del frente al punto más alto
 const VENTANAS_D = [
-  { x: 1.35, y: 1.00, w: 1.00, h: 1.00 },
-  { x: 4.75, y: 1.00, w: 1.00, h: 1.00 },
-  { x: 10.80, y: 0.85, w: 1.20, h: 0.85, persianas: true },
+  { nombre: 'Derecha: cuarto 1', x: 1.35, y: 1.00, w: 1.00, h: 1.00 },
+  { nombre: 'Derecha: cuarto 2', x: 4.75, y: 1.00, w: 1.00, h: 1.00 },
+  { nombre: 'Derecha: cuarto de atrás', x: 10.80, y: 0.85, w: 1.20, h: 0.85, persianas: true },
 ];
 const PUERTAS_D = [{ x: 8.60, w: 1.00, h: 2.10 }];
 
@@ -27,7 +27,7 @@ const PUERTAS_D = [{ x: 8.60, w: 1.00, h: 2.10 }];
 // izquierdo (13.11) solo cuadra con el derecho (12.90) si sale; él pidió ajustarlo para que cuadre
 const ATRAS_RECTO = 6.15, METIDO = -0.20;
 const PUERTAS_T = [{ x: 0, w: 0.96, h: 2.10 }]; // alto estimado; x medida desde donde se mete la pared
-const VENTANAS_T = [{ x: 0.96 + 0.76, y: 2.20 - 0.20 - 0.85, w: 0.87, h: 0.85 }];
+const VENTANAS_T = [{ nombre: 'Atrás: cocina', x: 0.96 + 0.76, y: 2.20 - 0.20 - 0.85, w: 0.87, h: 0.85 }];
 
 // Estimado por la foto: reemplazar al medir
 const FONDO = 2.40; // medido
@@ -77,7 +77,19 @@ const caja = (m, x0, y0, z0, x1, y1, z1) =>
 
 // Pared vista de frente, con sus huecos; contorno de izquierda a derecha, por arriba
 // afuera: material de la cara exterior (repello sin pintar, bloque); por dentro sigue pintada
+export const paredes = [];
 function pared(contorno, ventanas, puertas, afuera = M.pared) {
+  const p = { contorno, ventanas, puertas, afuera, nodo: new THREE.Group() };
+  grupo.add(p.nodo);
+  paredes.push(p);
+  levantar(p);
+}
+// Arma la pared, o la rehace después de mover o quitar (quitada: true) una ventana
+export function levantar({ contorno, ventanas: todas, puertas, afuera, nodo }) {
+  const antes = grupo, ventanas = todas.filter(v => !v.quitada);
+  for (const o of nodo.children) o.geometry.dispose();
+  nodo.clear();
+  grupo = nodo;
   const largo = contorno.at(-1)[0];
   const forma = new THREE.Shape([[0, SUELO], [largo, SUELO], ...contorno.toReversed()].map(q => new THREE.Vector2(...q)));
   for (const { x, y = 0, w, h } of [...ventanas, ...puertas])
@@ -86,6 +98,17 @@ function pared(contorno, ventanas, puertas, afuera = M.pared) {
   malla(new THREE.ExtrudeGeometry(forma, { depth: 0.03, bevelEnabled: false }), afuera, 0, 0, -0.02); // sale 1 cm para tapar las puntas de los tabiques
   ventanas.forEach(ventana);
   puertas.forEach(puerta);
+  grupo = antes;
+}
+// ¿Cabe la ventana v ahí? Dentro de la pared, bajo el cielo raso (2.40, o 0.08 bajo el techo donde baja; contorno cóncavo: basta mirar las dos esquinas de arriba) y sin tocar otro hueco
+export function cabe({ contorno, ventanas, puertas }, v) {
+  const m = 0.0999, techoEn = x => {
+    const i = Math.max(1, contorno.findIndex(q => q[0] >= x)), [a, b] = [contorno[i - 1], contorno[i]];
+    return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+  };
+  return v.x >= m && v.x + v.w <= contorno.at(-1)[0] - m && v.y >= m && v.y + v.h <= Math.min(2.40, techoEn(v.x) - 0.08, techoEn(v.x + v.w) - 0.08) - m
+    && [...ventanas.filter(o => o.nombre !== v.nombre && !o.quitada), ...puertas].every(({ x, y = 0, w, h }) =>
+      v.x >= x + w + m || v.x + v.w <= x - m || v.y >= y + h + m || v.y + v.h <= y - m);
 }
 function ventana({ x, y, w, h, persianas }) {
   const b = 0.05;
@@ -139,10 +162,10 @@ caja(M.bloque, LARGO - ATRAS_RECTO - GRUESO, SUELO, -FONDO_CASA + METIDO, LARGO 
 {
   const L = FONDO_CASA - METIDO; // 13.10; medido 4.66 + 1 + 3.62 + 0.70 + 1.63 + 0.70 + 0.80 = 13.11
   const desdeFrente = [ // medidas desde la esquina del frente; alturas estimadas con la foto
-    { s: 4.66, y: 1.00, w: 1.00, h: 1.00 },
-    { s: 9.28, y: 1.30, w: 0.70, h: 0.80 }, // alto y altura medidos
-    { s: 7.70, y: 1.70, w: 0.50, h: 0.40 }, // ventanita del baño: centrada en la pared del baño (Ricardo); tamaño estimado
-    { s: 10.91 + 0.70, y: 1.30, w: 0.70, h: 0.80 }, // igual a la anterior, medido
+    { nombre: 'Izquierda: cuarto principal', s: 4.66, y: 1.00, w: 1.00, h: 1.00 },
+    { nombre: 'Izquierda: cocina, primera', s: 9.28, y: 1.30, w: 0.70, h: 0.80 }, // alto y altura medidos
+    { nombre: 'Izquierda: baño principal', s: 7.70, y: 1.70, w: 0.50, h: 0.40 }, // ventanita del baño: centrada en la pared del baño (Ricardo); tamaño estimado
+    { nombre: 'Izquierda: cocina, segunda', s: 10.91 + 0.70, y: 1.30, w: 0.70, h: 0.80 }, // igual a la anterior, medido
   ];
   grupo = new THREE.Group();
   grupo.position.z = -L; grupo.rotation.y = -Math.PI / 2;
@@ -214,8 +237,8 @@ for (const [za, zb] of [[0, zF], [-CUMBRERA, 0], [-FONDO_CASA + METIDO - 0.25, -
   lamina.computeVertexNormals();
   malla(lamina, M.techo, 0, 0, 0);
 }
-caja(M.viga, x0, VIGA_ARRIBA, zc - 0.05, x1, techoY(zc) - 0.02, zc + 0.05);
-for (const z of [0.1, 0.85, 1.6, zF - 0.08, -1.3, -2.5, -3.7, -5, -6.3, -7.6, -8.9, -10.2, -11.5, -12.8]) caja(M.viga, x0, techoY(z) - 0.11, z - 0.03, x1, techoY(z) - 0.02, z + 0.03);
+caja(M.viga, x0, VIGA_ARRIBA, zc - 0.05, x1, techoY(zc) - 0.035, zc + 0.05);
+for (const z of [0.1, 0.85, 1.6, zF - 0.08, -1.3, -2.5, -3.7, -5, -6.3, -7.6, -8.9, -10.2, -11.5, -12.8]) caja(M.viga, x0, techoY(z) - 0.11, z - 0.03, x1, techoY(z) - 0.035, z + 0.03);
 grupo = escena;
 
 // Terraza de atrás. Medido: fondo 4.60 hasta las columnas, ancho 6.00 desde 5.95 de la esquina trasera derecha, 2.02 de alto en el borde
@@ -266,6 +289,13 @@ caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2
     }
     tramo(desde, l1, 0, ALTO_INT);
   }
+  // Atrás el techo baja de 2.40: ahí el cielo raso y el tabique lo siguen (supuesto) para no atravesarlo
+  const bajo = y => Math.min(ALTO_INT, ALTO_ATRAS + CAIDA_ATRAS * (FONDO_CASA - y) - 0.08);
+  const QUIEBRE = FONDO_CASA - (ALTO_INT - ALTO_ATRAS + 0.08) / CAIDA_ATRAS;
+  // Pieza de perfil constante a lo ancho: puntos [y desde el frente, alto]
+  const perfilada = (m, x, ancho, puntos) => {
+    malla(new THREE.ExtrudeGeometry(new THREE.Shape(puntos.map(q => new THREE.Vector2(...q))), { depth: ancho, bevelEnabled: false }), m, x, 0, 0).rotation.y = Math.PI / 2;
+  };
   const P = (a, b, h = 2.10) => [a, b, 0, h];
   tabique(3.55, 0, 3.55, 8.90);                           // cuarto principal y su baño | sala-comedor
   tabique(0, 7.00, 3.55, 7.00, [P(1.27, 2.02)]);         // cuarto principal | baño (puerta medida)
@@ -276,11 +306,13 @@ caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2
   tabique(6.41, 6.80, LARGO, 6.80);                       // cuarto 2 | baño
   tabique(6.41, 8.54, LARGO, 8.54);                       // baño | pasillo
   tabique(3.45, 9.82, LARGO, 9.82, [P(6.61, 7.61)]);      // pasillo | cuarto de atrás
-  tabique(3.45, 9.82, 3.45, FONDO_CASA);                  // cocina | cuarto de atrás
+  tabique(3.45, 9.82, 3.45, QUIEBRE);                     // cocina | cuarto de atrás
+  perfilada(interior, 3.45 - G / 2, G, [[QUIEBRE, 0], [FONDO_CASA, 0], [FONDO_CASA, bajo(FONDO_CASA)], [QUIEBRE, ALTO_INT]]);
   {
     grupo = techo;
-    caja(cielo, 0, ALTO_INT, -FONDO_CASA, LARGO, ALTO_INT + 0.02, 0);
-    caja(cielo, 0, ALTO_INT, -ATRAS_I, LARGO - ATRAS_RECTO, ALTO_INT + 0.02, -FONDO_CASA);
+    for (const [x, ancho, fin] of [[0, LARGO - ATRAS_RECTO, ATRAS_I], [LARGO - ATRAS_RECTO, ATRAS_RECTO, FONDO_CASA]])
+      perfilada(cielo, x, ancho,
+        [[0, ALTO_INT], [QUIEBRE, ALTO_INT], [fin, bajo(fin)], [fin, bajo(fin) + 0.02], [QUIEBRE, ALTO_INT + 0.02], [0, ALTO_INT + 0.02]]);
     grupo = escena;
   }
 }
