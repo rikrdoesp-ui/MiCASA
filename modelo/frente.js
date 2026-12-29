@@ -1,6 +1,6 @@
 // Casa y terreno en 3D (escena compartida por render-estatico.js y visor.js). Metros. x: izquierda a derecha; y: desde el piso del portal; z: hacia la calle.
 import * as THREE from 'three';
-import { LINDERO } from './terreno-datos.js';
+import { ponerEntorno, bloqueVisto } from './entorno.js';
 
 // Medido con cinta (LEVANTAMIENTO.md)
 const LARGO = 9.56, ALTO_PARED = 2.80;
@@ -54,7 +54,7 @@ const M = {
   piso: mat(0xe9e2d6, { roughness: 0.4 }), junta: mat(0xc9c0b0), madera: mat(0xa8653f, { roughness: 0.6 }),
   marco: mat(0x7a4526), vidrio: mat(0x8199a8, { roughness: 0.3 }),
   techo: mat(0xa9adb0, { roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }), viga: mat(0x5b4636),
-  cesped: mat(0x7f9a55), grava: mat(0x8f857a), cemento: mat(0xa3a09a, { roughness: 0.95 }),
+  cesped: mat(0x7f9a55), grava: mat(0x8f857a), cemento: mat(0xa3a09a, { roughness: 0.95 }), repello: mat(0xbdb9af), oscuro: mat(0x3b3b3b),
 };
 
 export const techo = new THREE.Group(); // techo y cielo raso, para poder quitarlos y ver los cuartos
@@ -76,12 +76,14 @@ const caja = (m, x0, y0, z0, x1, y1, z1) =>
   malla(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 
 // Pared vista de frente, con sus huecos; contorno de izquierda a derecha, por arriba
-function pared(contorno, ventanas, puertas) {
+// afuera: material de la cara exterior (repello sin pintar, bloque); por dentro sigue pintada
+function pared(contorno, ventanas, puertas, afuera = M.pared) {
   const largo = contorno.at(-1)[0];
   const forma = new THREE.Shape([[0, SUELO], [largo, SUELO], ...contorno.toReversed()].map(q => new THREE.Vector2(...q)));
   for (const { x, y = 0, w, h } of [...ventanas, ...puertas])
     forma.holes.push(new THREE.Path([[x, y], [x, y + h], [x + w, y + h], [x + w, y]].map(q => new THREE.Vector2(...q))));
-  malla(new THREE.ExtrudeGeometry(forma, { depth: GRUESO, bevelEnabled: false }), M.pared, 0, 0, -GRUESO);
+  malla(new THREE.ExtrudeGeometry(forma, { depth: GRUESO - 0.02, bevelEnabled: false }), M.pared, 0, 0, -GRUESO);
+  malla(new THREE.ExtrudeGeometry(forma, { depth: 0.03, bevelEnabled: false }), afuera, 0, 0, -0.02); // sale 1 cm para tapar las puntas de los tabiques
   ventanas.forEach(ventana);
   puertas.forEach(puerta);
 }
@@ -117,7 +119,7 @@ const perfilLado = [[0, ALTO_PARED], [CUMBRERA, ALTO_CUMBRERA], [FONDO_CASA, ALT
 for (const [x, v, d, fin] of [[LARGO, VENTANAS_D, PUERTAS_D, FONDO_CASA], ]) {
   grupo = new THREE.Group();
   grupo.position.x = x; grupo.rotation.y = Math.PI / 2;
-  pared([...perfilLado.slice(0, 2), [fin, ALTO_ATRAS]], v, d);
+  pared([...perfilLado.slice(0, 2), [fin, ALTO_ATRAS]], v, d, M.repello);
   escena.add(grupo);
 }
 grupo = escena;
@@ -127,11 +129,11 @@ for (const [x, z, largo, v, d] of [
 ]) {
   grupo = new THREE.Group();
   grupo.position.set(x, 0, z); grupo.rotation.y = Math.PI;
-  pared([[0, ALTO_ATRAS], [largo, ALTO_ATRAS]], v, d);
+  pared([[0, ALTO_ATRAS], [largo, ALTO_ATRAS]], v, d, bloqueVisto);
   escena.add(grupo);
 }
 grupo = escena;
-caja(M.pared, LARGO - ATRAS_RECTO - GRUESO, SUELO, -FONDO_CASA + METIDO, LARGO - ATRAS_RECTO, ALTO_ATRAS, -FONDO_CASA); // escalón de la pared
+caja(M.bloque, LARGO - ATRAS_RECTO - GRUESO, SUELO, -FONDO_CASA + METIDO, LARGO - ATRAS_RECTO, ALTO_ATRAS, -FONDO_CASA); // escalón de la pared
 
 // Lado izquierdo, visto desde afuera: x desde la esquina de atrás hacia el frente
 {
@@ -144,7 +146,7 @@ caja(M.pared, LARGO - ATRAS_RECTO - GRUESO, SUELO, -FONDO_CASA + METIDO, LARGO -
   ];
   grupo = new THREE.Group();
   grupo.position.z = -L; grupo.rotation.y = -Math.PI / 2;
-  pared([[0, ALTO_ATRAS], [L - CUMBRERA, ALTO_CUMBRERA], [L, ALTO_PARED]], desdeFrente.map(({ s, ...v }) => ({ ...v, x: L - s - v.w })), []);
+  pared([[0, ALTO_ATRAS], [L - CUMBRERA, ALTO_CUMBRERA], [L, ALTO_PARED]], desdeFrente.map(({ s, ...v }) => ({ ...v, x: L - s - v.w })), [], bloqueVisto);
   escena.add(grupo);
   grupo = escena;
 }
@@ -238,14 +240,9 @@ caja(M.cesped, COLUMNAS[1], SUELO - 0.1, -FONDO_CASA, 50, -ESCALON, 40);
 // shortcut: detrás de la casa el terreno se supone 0.05 bajo el piso de la terraza; medirlo
 caja(M.cesped, -40, -0.40, -200, 80, -0.20, -FONDO_CASA);
 caja(M.cesped, 16, SUELO - 0.1, -FONDO_CASA, 80, -ESCALON, 40); // el resto del terreno al lado derecho
-// Lindero (terreno/terreno.kml, ubicado con las medidas a la calle y a la cerca izquierda): cerca de 1.20 de alto
-LINDERO.forEach(([xa, za], i) => {
-  const [xb, zb] = LINDERO[(i + 1) % LINDERO.length], largo = Math.hypot(xb - xa, zb - za);
-  const c = malla(new THREE.BoxGeometry(largo, 1.2, 0.08), M.viga, (xa + xb) / 2, 0.4, (za + zb) / 2);
-  c.rotation.y = -Math.atan2(zb - za, xb - xa);
-});
-caja(M.grava, -1, SUELO, FONDO + 0.5, COLUMNAS[1], SUELO + 0.01, 14);
-caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 14);
+ponerEntorno({ escena, mat, caja, malla, M });
+caja(M.grava, -1, SUELO, FONDO + 0.5, COLUMNAS[1], SUELO + 0.01, 12.2);
+caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2);
 
 // Interior, según plano/planta.py y LEVANTAMIENTO.md. Coordenadas de la planta: x desde la esquina izquierda, y del frente hacia atrás (z = -y)
 {
