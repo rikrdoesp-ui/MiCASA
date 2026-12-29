@@ -2,41 +2,36 @@
 // shortcut: posiciones y tamaños estimados por las fotos; solo el lindero sale de medidas
 import * as THREE from 'three';
 import { LINDERO } from './terreno-datos.js';
+import { azar, bloqueVisto, corteza, tierra, follaje, fronda } from './materiales.js';
 
 const LADO_DERECHO = 9.56, CERCA_X = -2.60, FIN_MURO = -13.1, FIN_MALLA = -29.4; // cerca izquierda: x medida; dónde acaba el muro, por las fotos 02 y 05
 const suelo = (x, z) => z < -12.9 ? -0.20 : x < 3.5 ? -0.10 : -0.05; // igual que las losas de césped de frente.js
 
-let semilla = 7; // azar fijo: el entorno sale igual en cada carga
-const azar = (a, b) => { semilla = (semilla * 16807) % 2147483647; return a + (b - a) * semilla / 2147483647; };
-
-function textura(ancho, alto, metros, dibujar) {
-  const lienzo = document.createElement('canvas'); lienzo.width = ancho; lienzo.height = alto;
-  dibujar(lienzo.getContext('2d'));
-  const t = new THREE.CanvasTexture(lienzo);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  t.repeat.set(1 / metros, 1 / metros); // las paredes extruidas traen sus UV en metros
-  return t;
-}
-// Bloque de 0.40 x 0.20 sin repellar, trabado
-export const bloqueVisto = new THREE.MeshStandardMaterial({ roughness: 0.95, map: textura(512, 512, 0.8, c => {
-  c.fillStyle = '#8b8a84'; c.fillRect(0, 0, 512, 512);
-  for (let f = 0; f < 4; f++) for (let i = -1; i < 2; i++) {
-    const g = Math.round(azar(150, 172));
-    c.fillStyle = `rgb(${g},${g - 2},${g - 9})`;
-    c.fillRect(i * 256 + (f % 2) * 128 + 4, f * 128 + 4, 248, 120);
-  }
-}) });
-
 export function ponerEntorno({ escena, mat, caja, malla, M }) {
-  const hoja = [0x4f7a35, 0x5f8c3c, 0x3f652e].map(c => mat(c, { flatShading: true }));
-  const tronco = mat(0x7d6a55), claro = mat(0xa8977c), poste = mat(0xb9b9b4), tierra = mat(0xa98f70), flor = mat(0xc22f3a), morada = mat(0x8a6fc0);
-  const bola = new THREE.IcosahedronGeometry(1, 1);
-  const copa = (m, x, y, z, rx, ry = rx) => {
-    const o = malla(bola, m, x, y, z);
-    o.scale.set(rx, ry, rx); o.rotation.y = azar(0, 6);
-    return o;
+  const hoja = [0x6f9a48, 0x86ad55, 0x56803a];
+  const sombraHoja = mat(0x2c4520), poste = mat(0xb9b9b4, { roughness: 0.6, metalness: 0.4 });
+  const tronco = corteza, claro = corteza.clone(); claro.color.set(0xb5a68c);
+  tierra.userData.liso = true;
+  const flor = mat(0xc22f3a), morada = mat(0x8a6fc0);
+  const esfera = new THREE.SphereGeometry(1, 14, 10), racimos = [], O = new THREE.Object3D();
+  const bolita = (m, x, y, z, r, ry = r) => malla(esfera, m, x, y, z).scale.set(r, ry, r);
+  // Copa: un núcleo oscuro y racimos de hojas mirando hacia afuera, repartidos en espiral. Todos se dibujan juntos al final
+  const copa = (tono, x, y, z, rx, ry = rx) => {
+    bolita(sombraHoja, x, y, z, rx * 0.72, ry * 0.72);
+    const n = rx > 1 ? 46 : 24;
+    for (let i = 0; i < n; i++) {
+      const v = 1 - 2 * (i + 0.5) / n, g = i * 2.39996, w = Math.sqrt(1 - v * v), d = azar(0.8, 1.02);
+      O.position.set(x + Math.cos(g) * w * rx * d, y + v * ry * d, z + Math.sin(g) * w * rx * d);
+      O.lookAt(O.position.x * 2 - x + azar(-0.6, 0.6) * rx, O.position.y * 2 - y + azar(0, 0.8) * ry, O.position.z * 2 - z + azar(-0.6, 0.6) * rx);
+      O.rotateZ(azar(0, 6)); O.scale.setScalar(rx * azar(0.75, 1.05)); O.updateMatrix();
+      racimos.push([O.matrix.clone(), new THREE.Color(tono).multiplyScalar(azar(0.8, 1.15))]);
+    }
   };
-  const palo = (m, x, z, alto, r, y0 = suelo(x, z)) => malla(new THREE.CylinderGeometry(r * 0.7, r, alto, 8), m, x, y0 + alto / 2, z);
+  const palo = (m, x, z, alto, r, y0 = suelo(x, z)) => {
+    const geo = new THREE.CylinderGeometry(r * 0.7, r, alto, 14), uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.7 * Math.max(1, Math.round(r * 9)), uv.getY(i) * alto); // vueltas enteras: sin costura
+    return malla(geo, m, x, y0 + alto / 2, z);
+  };
 
   // Muro de bloque a la izquierda, con columnas
   const cara = new THREE.Shape([[0, -0.2], [5.1 - FIN_MURO, -0.2], [5.1 - FIN_MURO, 1.7], [0, 1.7]].map(q => new THREE.Vector2(...q)));
@@ -45,10 +40,12 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
 
   // Malla ciclón sobre una base de concreto, desde donde acaba el muro hacia atrás
   const largo = FIN_MURO - FIN_MALLA;
-  const tejido = textura(64, 64, 1, c => {
-    c.strokeStyle = '#8d9291'; c.lineWidth = 5;
-    c.beginPath(); c.moveTo(0, 0); c.lineTo(64, 64); c.moveTo(64, 0); c.lineTo(0, 64); c.stroke();
-  });
+  const lienzo = document.createElement('canvas'); lienzo.width = lienzo.height = 64;
+  const c = lienzo.getContext('2d');
+  c.strokeStyle = '#a4a9a8'; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(0, 0); c.lineTo(64, 64); c.moveTo(64, 0); c.lineTo(0, 64); c.stroke();
+  const tejido = new THREE.CanvasTexture(lienzo);
+  tejido.wrapS = tejido.wrapT = THREE.RepeatWrapping; tejido.colorSpace = THREE.SRGBColorSpace; tejido.anisotropy = 8;
   tejido.repeat.set(largo / 0.12, 2.0 / 0.12);
   const red = new THREE.Mesh(new THREE.PlaneGeometry(largo, 2.0), new THREE.MeshStandardMaterial({ map: tejido, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
   red.position.set(CERCA_X, 1.0, (FIN_MURO + FIN_MALLA) / 2); red.rotation.y = Math.PI / 2;
@@ -72,7 +69,7 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
 
   // Árbol de copa ancha: varias bolas de hojas alrededor de la punta del tronco
   const arbol = (x, z, alto, radio, bolas = 7) => {
-    palo(tronco, x, z, alto * 0.7, radio * 0.09);
+    palo(tronco, x, z, alto * 0.7, radio * 0.065);
     const y = suelo(x, z) + alto - radio * 0.55;
     copa(hoja[2], x, y, z, radio * 0.75, radio * 0.6);
     for (let i = 0; i < bolas; i++) {
@@ -93,28 +90,42 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
   }
 
   // Palmera y papayos: tronco fino y hojas que salen de la punta
-  const penacho = (x, z, alto, r, hojas, largoHoja, ancho, m) => {
+  const penacho = (x, z, alto, r, cuantas, largoHoja, ancho, m, tono) => {
     palo(claro, x, z, alto, r);
-    const y = suelo(x, z) + alto;
-    for (let i = 0; i < hojas; i++) {
-      const h = new THREE.Group();
-      h.position.set(x, y, z); h.rotation.set(0, i * 2.4, 0);
-      for (const [d, caida] of [[0.27, 0.12], [0.72, -0.10]]) {
-        const p = new THREE.Mesh(bola, m); p.castShadow = true;
-        p.scale.set(largoHoja * 0.3, 0.04, ancho); p.position.set(largoHoja * d, caida * largoHoja, 0); p.rotation.z = d < 0.5 ? 0.25 : -0.75;
-        h.add(p);
-      }
-      escena.add(h);
+    const geo = new THREE.PlaneGeometry(largoHoja, ancho, 8, 1).rotateX(-Math.PI / 2).translate(largoHoja / 2, 0, 0), p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const t = p.getX(i) / largoHoja; p.setXYZ(i, p.getX(i) * (1 - 0.18 * t * t), largoHoja * (0.38 * t - 0.75 * t * t), p.getZ(i)); } // sube y cae
+    geo.computeVertexNormals();
+    const penca = new THREE.InstancedMesh(geo, m, cuantas);
+    O.scale.setScalar(1);
+    for (let i = 0; i < cuantas; i++) {
+      O.position.set(x, suelo(x, z) + alto - 0.03, z); O.rotation.set(0, i * 2.39996, azar(-0.25, 0.35), 'YXZ'); O.updateMatrix();
+      penca.setMatrixAt(i, O.matrix); penca.setColorAt(i, new THREE.Color(tono).multiplyScalar(azar(0.8, 1.1)));
     }
+    penca.castShadow = penca.receiveShadow = true;
+    escena.add(penca);
   };
-  penacho(-10, 12, 8.5, 0.16, 11, 3.0, 0.28, hoja[1]);      // palmera del otro lado del muro
-  penacho(2.3, -18.7, 2.3, 0.09, 9, 1.2, 0.32, hoja[1]);    // papayo pegado a la terraza
-  penacho(-0.4, -20.6, 4.4, 0.13, 10, 1.4, 0.36, hoja[1]);  // papayo alto
-  for (let i = 0; i < 5; i++) copa(hoja[2], 2.3 + Math.cos(i * 1.3) * 0.16, 1.75 - i * 0.05, -18.7 + Math.sin(i * 1.3) * 0.16, 0.10, 0.15);
+  penacho(-10, 12, 8.5, 0.16, 18, 3.4, 1.0, fronda, 0xffffff);  // palmera del otro lado del muro
+  // Papayos: tallos finos con la hoja abierta en la punta
+  for (const [x, z, alto, r, n, largoHoja] of [[2.3, -18.7, 2.3, 0.09, 11, 0.9], [-0.4, -20.6, 4.4, 0.13, 13, 1.05]]) { // pegado a la terraza, y el alto
+    palo(claro, x, z, alto, r);
+    for (let i = 0; i < n; i++) {
+      const g = i * 2.39996, l = largoHoja * azar(0.6, 1.1), y = suelo(x, z) + alto + azar(-0.1, 0.35);
+      for (let k = 0; k < 2; k++) {
+        O.position.set(x + Math.cos(g) * l, y - k * 0.05, z + Math.sin(g) * l);
+        O.rotation.set(-Math.PI / 2 + Math.sin(g) * 0.5 + azar(-0.2, 0.2), Math.cos(g) * 0.5, azar(0, 6)); O.scale.setScalar(largoHoja * 0.95); O.updateMatrix();
+        racimos.push([O.matrix.clone(), new THREE.Color(0x86b04e).multiplyScalar(azar(0.85, 1.15))]);
+      }
+    }
+  }
+  const papaya = mat(0x3f6b2c, { roughness: 0.5 });
+  for (let i = 0; i < 5; i++) bolita(papaya, 2.3 + Math.cos(i * 1.3) * 0.16, 1.75 - i * 0.05, -18.7 + Math.sin(i * 1.3) * 0.16, 0.10, 0.15);
 
   // Matas: seto entre la casa y el muro, y las del frente
   const mata = (x, z, r, alto, m = hoja[1]) => { for (let i = 0; i < 4; i++) copa(m, x + azar(-0.4, 0.4) * r, suelo(x, z) + alto * azar(0.35, 0.7), z + azar(-0.4, 0.4) * r, r * 0.65, alto * 0.4); };
-  const flores = (m, x, z, r, alto, n) => { for (let i = 0; i < n; i++) copa(m, x + azar(-r, r), suelo(x, z) + alto * azar(0.55, 1.1), z + azar(-r, r), 0.045); };
+  const flores = (m, x, z, r, alto, n) => { for (let i = 0; i < n * 2; i++) { // sobre la mata: más bajas hacia el borde
+    const g = azar(0, 7), d = Math.sqrt(azar()) * 0.95;
+    bolita(m, x + Math.cos(g) * d * r, suelo(x, z) + alto * (0.98 - 0.45 * d * d), z + Math.sin(g) * d * r, 0.032, 0.022);
+  } };
   for (const z of [-0.8, -2.2, -3.6, -5.0]) mata(-1.6, z, 0.6, 2.3);
   mata(-1.8, -9.6, 0.4, 1.3); flores(flor, -1.8, -9.6, 0.4, 1.4, 12);
   mata(2.9, 2.85, 0.45, 0.6, hoja[2]); flores(morada, 2.9, 2.95, 0.45, 0.6, 14);
@@ -145,7 +156,8 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
 
   // Camino de tierra al lado derecho y calle al frente
   caja(tierra, 16.2, -0.12, -30, 19.0, -0.03, 12.2);
-  caja(mat(0x77736c), -60, -0.12, 12.2, 80, -0.02, 17.5);
+  const calle = mat(0x77736c, { userData: { liso: true } });
+  caja(calle, -60, -0.12, 12.2, 80, -0.02, 17.5);
 
   // Poste de luz con sus cables hacia la casa
   palo(poste, 7.5, 12.0, 8, 0.13);
@@ -159,6 +171,17 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
   cable([-60, 7.6, 12], [7.5, 7.5, 12], 1.5); cable([7.5, 7.5, 12], [80, 7.6, 12], 1.5);
   caja(M.oscuro, LADO_DERECHO, 1.55, -0.62, LADO_DERECHO + 0.12, 2.0, -0.35); // medidor
   caja(M.blanco, -0.32, 1.75, -3.1, 0, 2.30, -2.3); // aire acondicionado
+
+  // Todas las hojas de árboles y matas, de una sola vez
+  const hojarasca = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), follaje, racimos.length);
+  racimos.forEach(([m, c], i) => { hojarasca.setMatrixAt(i, m); hojarasca.setColorAt(i, c); });
+  hojarasca.castShadow = hojarasca.receiveShadow = true;
+  escena.add(hojarasca);
+
+  // El resto del suelo, hasta donde alcanza la vista
+  const llano = malla(new THREE.PlaneGeometry(1200, 1200).rotateX(-Math.PI / 2), M.cesped, 0, -0.3, 0);
+  llano.castShadow = false;
+  const uv = llano.geometry.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) * 1200, uv.getY(i) * 1200);
 
   // Casas vecinas: rosada a la derecha y crema de tejas detrás de la malla. Solo volumen
   const vecina = (x0, z0, x1, z1, pared, tejado) => {

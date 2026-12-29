@@ -1,14 +1,23 @@
 // Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, cabe } from './frente.js';
+import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, cabe, luces, CUARTOS } from './frente.js';
+import { crearFoto } from './foto.js';
+import { cielo } from './materiales.js';
 
 const lienzo = document.getElementById('lienzo');
 const r = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true });
 r.setPixelRatio(Math.min(devicePixelRatio, 2));
 r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
 r.toneMapping = THREE.ACESFilmicToneMapping;
-escena.traverse(o => { if (o.isDirectionalLight) o.shadow.mapSize.set(2048, 2048); }); // 4096 pesa demasiado en el celular
+// El cielo alumbra y se refleja en vidrios, zinc y losa
+function ponerCielo() {
+  const horno = new THREE.PMREMGenerator(r);
+  escena.environment = horno.fromEquirectangular(cielo).texture;
+  horno.dispose();
+}
+ponerCielo();
+const foto = crearFoto(r, escena, luces);
 
 const camara = new THREE.PerspectiveCamera(50, 1, 0.05, 800);
 const orbita = new OrbitControls(camara, lienzo);
@@ -17,9 +26,10 @@ orbita.maxPolarAngle = Math.PI / 2 - 0.02; // no bajar del suelo
 orbita.minDistance = 2; orbita.maxDistance = 400;
 orbita.enablePan = false; // con dos dedos el iPhone corría el centro y se perdía la casa
 
-let sucio = true;
-const pintar = () => { sucio = true; };
-orbita.addEventListener('change', pintar);
+let sucio = true, lentos = 0, quieta = 0; // quieta: segundos sin moverse
+const pintar = sombras => { sucio = true; foto.soltar(sombras !== false); };
+const pintarCamara = () => pintar(false); // la casa no cambió: las sombras sirven
+orbita.addEventListener('change', pintarCamara);
 
 function tamaño() {
   const w = innerWidth, h = innerHeight;
@@ -30,7 +40,7 @@ function tamaño() {
 }
 addEventListener('resize', tamaño);
 document.addEventListener('visibilitychange', pintar); // al volver de otra app
-lienzo.addEventListener('webglcontextrestored', pintar);
+lienzo.addEventListener('webglcontextrestored', () => { ponerCielo(); pintar(); });
 tamaño();
 
 const estado = document.getElementById('estado');
@@ -101,7 +111,7 @@ lienzo.addEventListener('pointermove', e => {
   rumbo += (e.clientX - arrastre[0]) * 0.005;
   cabeceo = Math.max(-1.2, Math.min(1.2, cabeceo - (e.clientY - arrastre[1]) * 0.005));
   arrastre = [e.clientX, e.clientY, e.pointerId];
-  pintar();
+  pintarCamara();
 });
 for (const ev of ['pointerup', 'pointercancel']) lienzo.addEventListener(ev, e => { if (arrastre?.[2] === e.pointerId) arrastre = null; });
 
@@ -129,7 +139,7 @@ function mover(k, t) {
     camara.position.copy(orbita.target).add(d);
     orbita.update();
   }
-  pintar();
+  pintarCamara();
 }
 const TECLAS = { ArrowUp: 'adelante', KeyW: 'adelante', ArrowDown: 'atras', KeyS: 'atras', ArrowLeft: 'izq', KeyA: 'izq', ArrowRight: 'der', KeyD: 'der' };
 addEventListener('keydown', e => {
@@ -231,7 +241,7 @@ document.getElementById('b-restaurar').addEventListener('click', () => {
   avisar('Todas las ventanas están como hoy.');
 });
 
-const reloj = new THREE.Clock();
+const reloj = new THREE.Clock(), foco = new THREE.Vector3();
 r.setAnimationLoop(() => {
   const dt = Math.min(reloj.getDelta(), 0.1);
   for (const k in mando) if (mando[k]) mover(k, dt);
@@ -239,9 +249,24 @@ r.setAnimationLoop(() => {
     camara.position.y = OJOS;
     camara.rotation.set(cabeceo, -rumbo, 0, 'YXZ');
   } else if (orbita.update()) sucio = true;
-  if (!sucio) return; // solo se dibuja cuando algo cambia, para no gastar batería
-  sucio = false;
-  r.render(escena, camara);
+  const [px, py] = [camara.position.x, -camara.position.z];
+  foto.alumbrar(caminando && CUARTOS.find(([xa, ya, xb, yb]) => px >= xa && px < xb && py >= ya && py < yb) || null);
+  escena.fog.near = 110 + 1.5 * camara.position.length(); escena.fog.far = escena.fog.near + 500; // la bruma queda siempre más allá de la casa
+  if (sucio) {
+    sucio = false;
+    // Celular lento: si al moverse va a menos de 28 cuadros por segundo un rato, baja la resolución una sola vez
+    lentos = quieta === 0 && dt > 0.036 ? lentos + 1 : 0;
+    if (lentos > 20 && r.getPixelRatio() > 1.25) { r.setPixelRatio(1.25); tamaño(); sucio = false; }
+    quieta = 0;
+    r.render(escena, camara);
+    return;
+  }
+  // Al quedarse quieta, la foto con sombras suaves; cuando está lista no se dibuja más, para no gastar batería
+  quieta += dt;
+  if (quieta < 0.2) return;
+  if (caminando) foco.set(0, 0, -3.5).applyQuaternion(camara.quaternion).add(camara.position);
+  else foco.copy(orbita.target);
+  foto.paso(camara, foco);
 });
 
 irA('');
