@@ -1,17 +1,9 @@
 // Paredes de adentro, propuestas y cálculo de materiales. Sin three ni DOM, para poder probarlo solo.
 // Metros. x: desde la esquina izquierda del frente; y: desde la pared del frente hacia atrás
-export const LARGO = 9.56, FONDO_CASA = 4.80 + 3.80 + 4.30, ALTO_CUMBRERA = 3.30, ALTO_ATRAS = 2.20; // medido
-export const CUMBRERA = 3.80; // estimado: distancia de la esquina del frente al punto más alto
-export const ATRAS_RECTO = 6.15, METIDO = -0.20; // atrás, a la izquierda, la casa sale 0.20 (ver frente.js)
-export const GRUESO = 0.15, ALTO_INT = 2.40; // cielo raso aproximado; grosor de tabique supuesto
-const GRUESO_HOY = 0.12;
-export const CAIDA_ATRAS = (ALTO_CUMBRERA - ALTO_ATRAS) / (FONDO_CASA - CUMBRERA);
-// Atrás el techo baja de 2.40: ahí el cielo raso y las paredes lo siguen (supuesto) para no atravesarlo
-export const bajo = y => Math.min(ALTO_INT, ALTO_ATRAS + CAIDA_ATRAS * (FONDO_CASA - y) - 0.08);
-export const QUIEBRE = FONDO_CASA - (ALTO_INT - ALTO_ATRAS + 0.08) / CAIDA_ATRAS;
-export const fondoEn = x => x <= LARGO - ATRAS_RECTO ? FONDO_CASA - METIDO : FONDO_CASA;
+import { LARGO, FONDO_CASA, GRUESO, GRUESO_HOY, QUIEBRE, TIPOS, MAX, bajo, fondoEn, r2, enX, eje } from './casa.js';
+import { sumarAnexos, leerAnexos } from './ampliar.js';
+export * from './casa.js';
 
-export const TIPOS = { bloque4: ['Bloque de 4" repellado', 0.13], bloque6: ['Bloque de 6" repellado', 0.18], gypsum: ['Gypsum', 0.12] };
 const P = (a, b, arriba = 2.10) => ({ a, b, abajo: 0, arriba, puerta: true });
 const T = (id, nombre, xa, ya, xb, yb, huecos = [], estimada = false) => ({ id, nombre, xa, ya, xb, yb, huecos, estimada });
 export const HOY = [
@@ -27,12 +19,8 @@ export const HOY = [
   T('h10', 'Cocina y cuarto de atrás', 3.45, 9.82, 3.45, FONDO_CASA),
 ];
 
-export const r2 = n => Math.round(n * 100) / 100;
 export const copiar = o => JSON.parse(JSON.stringify(o));
 const cerca = (a, b, t = 0.006) => Math.abs(a - b) < t;
-// Una pared va a lo ancho (en x) o hacia atrás (en y): c es su posición fija; de l0 a l1, su largo
-export const enX = w => w.ya === w.yb;
-export const eje = w => enX(w) ? { c: w.ya, l0: w.xa, l1: w.xb } : { c: w.xa, l0: w.ya, l1: w.yb };
 export const conEje = (w, { c, l0, l1 }) => enX(w) ? { ...w, xa: l0, ya: c, xb: l1, yb: c } : { ...w, xa: c, ya: l0, xb: c, yb: l1 };
 const lineaDeHoy = w => HOY.some(h => enX(h) === enX(w) && cerca(eje(h).c, eje(w).c));
 // Pedazos de la pared w que no están en ninguna de las otras, sobre la misma línea
@@ -115,6 +103,9 @@ export const RENDIMIENTOS = {
   riel: ['Rieles de gypsum por m² de pared', 0.27],
   masilla: ['Masilla por m² de pared de gypsum (kg)', 1],
   tornillo: ['Tornillos por m² de pared de gypsum', 30],
+  carriola: ['Separación entre carriolas del techo (m)', 1.2],
+  tornillotecho: ['Tornillos por m² de zinc', 6],
+  losa: ['Espesor del piso de concreto (cm)', 10],
   escombro: ['Cuánto crece el escombro suelto (veces)', 1.3],
 };
 export const rendimientosBase = () => Object.fromEntries(Object.entries(RENDIMIENTOS).map(([k, v]) => [k, v[1]]));
@@ -154,9 +145,10 @@ export function diferencia(lista) {
 }
 
 // Renglones con cantidad para comprar o contratar. Precio en precios[id]; null si falta
-export function presupuesto(lista, precios = {}, rend = rendimientosBase()) {
-  const d = diferencia(lista), R = { ...rendimientosBase(), ...rend }, { bloque4: b4, bloque6: b6, gypsum: g } = d.nueva;
-  const mezcla = b4 * R.pega4 + b6 * R.pega6 + (b4 + b6) * 2 * R.repello / 100, extra = 1 + R.extra / 100;
+export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anexos = []) {
+  const R = { ...rendimientosBase(), ...rend }, d = sumarAnexos(diferencia(lista), anexos, R.carriola), { bloque4: b4, bloque6: b6, gypsum: g } = d.nueva;
+  const caras = (b4 + b6) * 2 + d.caraVieja; // más la pared de la casa que queda dentro de una ampliación
+  const mezcla = b4 * R.pega4 + b6 * R.pega6 + caras * R.repello / 100, extra = 1 + R.extra / 100;
   const arriba = (n, paso = 1) => r2(Math.ceil(n / paso - 1e-6) * paso);
   const m = (id, nombre, unidad, n, paso = 1) => ({ id, grupo: 'Materiales', nombre, unidad, cantidad: arriba(n * extra, paso) });
   const s = (grupo, id, nombre, unidad, n) => ({ id, grupo, nombre, unidad, cantidad: r2(n) });
@@ -170,14 +162,29 @@ export function presupuesto(lista, precios = {}, rend = rendimientosBase()) {
     m('riel', 'Riel metálico para gypsum', 'unidades', g * R.riel),
     m('masilla', 'Masilla para gypsum', 'kg', g * R.masilla),
     m('tornillo', 'Tornillos para gypsum', 'unidades', g * R.tornillo),
-    m('pintura', 'Pintura', 'galones', (b4 + b6 + g) * 2 * R.manos / R.pintura),
+    m('pintura', 'Pintura', 'galones', (caras + g * 2) * R.manos / R.pintura),
     s('Materiales', 'puerta', 'Puerta con marco', 'unidades', d.puertas),
-    s('Materiales', 'dintel', 'Dintel (viguita sobre la puerta)', 'unidades', d.dinteles),
+    s('Materiales', 'dintel', 'Dintel (viguita sobre puerta o ventana)', 'unidades', d.dinteles),
+    s('Materiales', 'ventana', 'Ventana', 'unidades', d.ventanas),
+    m('zinc', 'Zinc para techo', 'm²', d.zinc, 0.1),
+    m('carriola', 'Carriola para techo', 'm', d.carriola, 0.1),
+    m('tornillotecho', 'Tornillos para techo', 'unidades', d.zinc * R.tornillotecho),
+    m('canal', 'Canal o botaguas donde un techo topa con otra pared', 'm', d.canal, 0.1),
+    m('concreto', 'Concreto para el piso', 'm³', d.piso * R.losa / 100, 0.1),
+    m('baldosa', 'Baldosa', 'm²', d.acabado, 0.1),
+    m('cieloraso', 'Cielo raso', 'm²', d.acabado, 0.1),
+    s('Estructura de la ampliación', 'estructura', 'Bases, columnas, vigas y acero, con el precio que dé el ingeniero', 'm²', d.ampliado),
     s('Mano de obra', 'mo-bloque', 'Pegar bloque', 'm²', b4 + b6),
-    s('Mano de obra', 'mo-repello', 'Repellar las dos caras', 'm²', (b4 + b6) * 2),
+    s('Mano de obra', 'mo-repello', 'Repellar', 'm²', caras),
     s('Mano de obra', 'mo-gypsum', 'Instalar gypsum', 'm²', g),
-    s('Mano de obra', 'mo-pintura', 'Pintar', 'm²', (b4 + b6 + g) * 2),
+    s('Mano de obra', 'mo-pintura', 'Pintar', 'm²', caras + g * 2),
     s('Mano de obra', 'mo-puerta', 'Instalar puerta', 'unidades', d.puertas),
+    s('Mano de obra', 'mo-ventana', 'Instalar ventana', 'unidades', d.ventanas),
+    s('Mano de obra', 'mo-techo', 'Techar', 'm²', d.zinc),
+    s('Mano de obra', 'mo-piso', 'Vaciar el piso', 'm²', d.piso),
+    s('Mano de obra', 'mo-baldosa', 'Pegar baldosa', 'm²', d.acabado),
+    s('Mano de obra', 'mo-cielo', 'Instalar cielo raso', 'm²', d.acabado),
+    s('Demolición', 'alero', 'Recortar el alero de hoy', 'm', d.alero),
     s('Demolición', 'demoler', 'Tumbar pared', 'm²', d.tumbada),
     s('Demolición', 'escombro', 'Botar escombro', 'm³', d.volumen * R.escombro),
     s('Demolición', 'parche', 'Parchar piso y cielo raso donde estaba la pared', 'm²', d.parche),
@@ -187,9 +194,9 @@ export function presupuesto(lista, precios = {}, rend = rendimientosBase()) {
 }
 
 const dinero = n => 'B/. ' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const textoTotal = ({ renglones, total, faltan }) => !renglones.length ? 'Sin cambios en paredes' : faltan === renglones.length ? 'Incompleto: faltan los precios'
+export const textoTotal = ({ renglones, total, faltan }) => !renglones.length ? 'Sin cambios' : faltan === renglones.length ? 'Incompleto: faltan los precios'
   : faltan ? `Incompleto: ${dinero(total)} y ${faltan === 1 ? 'falta 1 precio' : `faltan ${faltan} precios`}` : dinero(total);
-export const AVISO_INGENIERO = 'No incluye bases, columnas, vigas ni acero: eso lo define un ingeniero estructural.';
+export const AVISO_INGENIERO = 'Las bases, columnas, vigas y el acero los define un ingeniero estructural.';
 export function comoTexto(nombre, p) {
   const l = [nombre, ''];
   for (const g of new Set(p.renglones.map(q => q.grupo))) {
@@ -213,25 +220,27 @@ const num = (n, a, b) => typeof n === 'number' && Number.isFinite(n) && n >= a &
 const texto = (t, n) => typeof t === 'string' ? t.trim().slice(0, n) : '';
 const lector = (o, claves, a, b) => Object.fromEntries(claves.filter(k => o && Object.hasOwn(o, k) && num(o[k], a, b)).map(k => [k, o[k]]));
 const RENGLONES = ['bloque4', 'bloque6', 'cemento', 'arena', 'lamina', 'poste', 'riel', 'masilla', 'tornillo', 'pintura', 'puerta', 'dintel',
-  'mo-bloque', 'mo-repello', 'mo-gypsum', 'mo-pintura', 'mo-puerta', 'demoler', 'escombro', 'parche'];
-export const RENDIMIENTO_MIN = k => ['extra', 'pega4', 'pega6', 'repello', 'manos', 'arena', 'poste', 'riel', 'masilla', 'tornillo'].includes(k) ? 0 : 0.01;
+  'mo-bloque', 'mo-repello', 'mo-gypsum', 'mo-pintura', 'mo-puerta', 'demoler', 'escombro', 'parche',
+  'ventana', 'zinc', 'carriola', 'tornillotecho', 'canal', 'concreto', 'baldosa', 'cieloraso', 'estructura', 'mo-ventana', 'mo-techo', 'mo-piso', 'mo-baldosa', 'mo-cielo', 'alero'];
+export const RENDIMIENTO_MIN = k => ['extra', 'pega4', 'pega6', 'repello', 'manos', 'arena', 'poste', 'riel', 'masilla', 'tornillo', 'tornillotecho', 'losa'].includes(k) ? 0 : k === 'carriola' ? 0.2 : 0.01;
 export function leer(crudo) {
   if (crudo?.formato !== 'casa-padres-plan' || !Array.isArray(crudo.propuestas)) throw new Error('El archivo no es de este planificador.');
   const ids = new Set();
   let descartadas = 0;
-  const propuestas = crudo.propuestas.slice(0, 50).flatMap(p => {
+  const propuestas = crudo.propuestas.slice(0, MAX.propuestas).flatMap(p => {
     const id = texto(p?.id, 40), vistos = new Set();
-    const paredes = Array.isArray(p?.paredes) ? p.paredes.slice(0, 100).map(w => {
+    const paredes = Array.isArray(p?.paredes) ? p.paredes.slice(0, MAX.paredes).map(w => {
       if (!w || ![w.xa, w.ya, w.xb, w.yb].every(n => num(n, 0, 20)) || (w.xa === w.xb) === (w.ya === w.yb) || !Array.isArray(w.huecos) || typeof w.id !== 'string' || !/^[\w-]{1,40}$/.test(w.id) || vistos.has(w.id)) return null;
       vistos.add(w.id);
       const huecos = w.huecos.slice(0, 20).map(h => h && num(h.a, 0, 20) && num(h.b, 0, 20) && num(h.abajo, 0, 3) && num(h.arriba, 0, 3) && h.arriba > h.abajo ? { a: h.a, b: h.b, abajo: h.abajo, arriba: h.arriba, puerta: h.puerta === true } : null);
       return huecos.includes(null) ? null : { id: w.id, nombre: texto(w.nombre, 60) || 'Pared', xa: w.xa, ya: w.ya, xb: w.xb, yb: w.yb, huecos, estimada: w.estimada === true, ...(typeof w.tipo === 'string' && Object.hasOwn(TIPOS, w.tipo) ? { tipo: w.tipo } : {}) };
     }) : [null];
-    if (!id || ids.has(id) || paredes.includes(null) || problema(paredes)) { descartadas++; return []; }
+    const anexos = paredes.includes(null) ? null : leerAnexos(p.anexos, paredes);
+    if (!id || ids.has(id) || !anexos || problema(paredes)) { descartadas++; return []; }
     ids.add(id);
     const ventanas = (Array.isArray(p.ventanas) ? p.ventanas.slice(0, 40) : []).filter(v => v && typeof v.nombre === 'string' && num(v.x, 0, 20) && num(v.y, 0, 3))
       .map(v => ({ nombre: v.nombre.slice(0, 60), x: v.x, y: v.y, quitada: v.quitada === true }));
-    return [{ id, nombre: texto(p.nombre, 40) || 'Propuesta', paredes, ventanas }];
+    return [{ id, nombre: texto(p.nombre, 40) || 'Propuesta', paredes, ventanas, anexos }];
   });
   const rend = lector(crudo.rendimientos, Object.keys(RENDIMIENTOS), 0, 10000);
   for (const k in rend) if (rend[k] < RENDIMIENTO_MIN(k)) delete rend[k];

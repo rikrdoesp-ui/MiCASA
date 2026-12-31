@@ -2,12 +2,17 @@
 // shortcut: posiciones y tamaños estimados por las fotos; solo el lindero sale de medidas
 import * as THREE from 'three';
 import { LINDERO } from './terreno-datos.js';
+import { sueloEn } from './ampliar.js';
 import { azar, bloqueVisto, corteza, tierra, follaje, fronda } from './materiales.js';
 
 const LADO_DERECHO = 9.56, CERCA_X = -2.60, FIN_MURO = -13.1, FIN_MALLA = -29.4; // cerca izquierda: x medida; dónde acaba el muro, por las fotos 02 y 05
-const suelo = (x, z) => z < -12.9 ? -0.20 : x < 3.5 ? -0.10 : -0.05; // igual que las losas de césped de frente.js
+const suelo = (x, z) => sueloEn(x, -z);
 
-export function ponerEntorno({ escena, mat, caja, malla, M }) {
+// Devuelve despejar(zonas): esconde lo sembrado donde va una ampliación, y lo devuelve si se quita
+export function ponerEntorno({ escena, mat, caja, malla: poner, M }) {
+  const plantas = []; let planta = null; // cada pieza y racimo queda anotado en su planta
+  const sembrar = (x, z) => plantas.push(planta = { x, z, piezas: [], racimos: [] });
+  const malla = (...a) => { const o = poner(...a); planta?.piezas.push(o); return o; };
   const hoja = [0x6f9a48, 0x86ad55, 0x56803a];
   const sombraHoja = mat(0x2c4520), poste = mat(0xb9b9b4, { roughness: 0.6, metalness: 0.4 });
   const tronco = corteza, claro = corteza.clone(); claro.color.set(0xb5a68c);
@@ -24,6 +29,7 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
       O.position.set(x + Math.cos(g) * w * rx * d, y + v * ry * d, z + Math.sin(g) * w * rx * d);
       O.lookAt(O.position.x * 2 - x + azar(-0.6, 0.6) * rx, O.position.y * 2 - y + azar(0, 0.8) * ry, O.position.z * 2 - z + azar(-0.6, 0.6) * rx);
       O.rotateZ(azar(0, 6)); O.scale.setScalar(rx * azar(0.75, 1.05)); O.updateMatrix();
+      planta?.racimos.push(racimos.length);
       racimos.push([O.matrix.clone(), new THREE.Color(tono).multiplyScalar(azar(0.8, 1.15))]);
     }
   };
@@ -69,6 +75,7 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
 
   // Árbol de copa ancha: varias bolas de hojas alrededor de la punta del tronco
   const arbol = (x, z, alto, radio, bolas = 7) => {
+    sembrar(x, z);
     palo(tronco, x, z, alto * 0.7, radio * 0.065);
     const y = suelo(x, z) + alto - radio * 0.55;
     copa(hoja[2], x, y, z, radio * 0.75, radio * 0.6);
@@ -82,6 +89,7 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
   for (const [x, z, alto, radio] of [[-1, -27, 9, 4], [5, -34, 10, 4.6], [-8, -25, 9, 4.2], [-9.5, -34, 11, 5], [-3, -40, 10, 4.5],
     [-9, 1, 6.5, 2.8], [13, -44, 9, 4], [28, -48, 9, 4.2], [-9, -56, 10, 4.6], [6, -58, 9, 4], [30, -75, 9, 4.2], [-8, -84, 10, 4.5], [31, -105, 9, 4]]) arbol(x, z, alto, radio);
   // Árbol seco que asoma detrás de la terraza
+  sembrar(-6.5, -20);
   palo(claro, -6.5, -20, 5, 0.16);
   for (let i = 0; i < 9; i++) {
     const r = palo(claro, -6.5, -20, 3.2, 0.05, 3.6), g = i * 0.7;
@@ -91,6 +99,7 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
 
   // Palmera y papayos: tronco fino y hojas que salen de la punta
   const penacho = (x, z, alto, r, cuantas, largoHoja, ancho, m, tono) => {
+    sembrar(x, z);
     palo(claro, x, z, alto, r);
     const geo = new THREE.PlaneGeometry(largoHoja, ancho, 8, 1).rotateX(-Math.PI / 2).translate(largoHoja / 2, 0, 0), p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) { const t = p.getX(i) / largoHoja; p.setXYZ(i, p.getX(i) * (1 - 0.18 * t * t), largoHoja * (0.38 * t - 0.75 * t * t), p.getZ(i)); } // sube y cae
@@ -102,26 +111,29 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
       penca.setMatrixAt(i, O.matrix); penca.setColorAt(i, new THREE.Color(tono).multiplyScalar(azar(0.8, 1.1)));
     }
     penca.castShadow = penca.receiveShadow = true;
-    escena.add(penca);
+    escena.add(penca); planta.piezas.push(penca);
   };
   penacho(-10, 12, 8.5, 0.16, 18, 3.4, 1.0, fronda, 0xffffff);  // palmera del otro lado del muro
   // Papayos: tallos finos con la hoja abierta en la punta
   for (const [x, z, alto, r, n, largoHoja] of [[2.3, -18.7, 2.3, 0.09, 11, 0.9], [-0.4, -20.6, 4.4, 0.13, 13, 1.05]]) { // pegado a la terraza, y el alto
+    sembrar(x, z);
     palo(claro, x, z, alto, r);
     for (let i = 0; i < n; i++) {
       const g = i * 2.39996, l = largoHoja * azar(0.6, 1.1), y = suelo(x, z) + alto + azar(-0.1, 0.35);
       for (let k = 0; k < 2; k++) {
         O.position.set(x + Math.cos(g) * l, y - k * 0.05, z + Math.sin(g) * l);
         O.rotation.set(-Math.PI / 2 + Math.sin(g) * 0.5 + azar(-0.2, 0.2), Math.cos(g) * 0.5, azar(0, 6)); O.scale.setScalar(largoHoja * 0.95); O.updateMatrix();
+        planta.racimos.push(racimos.length);
         racimos.push([O.matrix.clone(), new THREE.Color(0x86b04e).multiplyScalar(azar(0.85, 1.15))]);
       }
     }
   }
+  planta = plantas.at(-2); // las papayas son del papayo de la terraza
   const papaya = mat(0x3f6b2c, { roughness: 0.5 });
   for (let i = 0; i < 5; i++) bolita(papaya, 2.3 + Math.cos(i * 1.3) * 0.16, 1.75 - i * 0.05, -18.7 + Math.sin(i * 1.3) * 0.16, 0.10, 0.15);
 
   // Matas: seto entre la casa y el muro, y las del frente
-  const mata = (x, z, r, alto, m = hoja[1]) => { for (let i = 0; i < 4; i++) copa(m, x + azar(-0.4, 0.4) * r, suelo(x, z) + alto * azar(0.35, 0.7), z + azar(-0.4, 0.4) * r, r * 0.65, alto * 0.4); };
+  const mata = (x, z, r, alto, m = hoja[1]) => { sembrar(x, z); for (let i = 0; i < 4; i++) copa(m, x + azar(-0.4, 0.4) * r, suelo(x, z) + alto * azar(0.35, 0.7), z + azar(-0.4, 0.4) * r, r * 0.65, alto * 0.4); };
   const flores = (m, x, z, r, alto, n) => { for (let i = 0; i < n * 2; i++) { // sobre la mata: más bajas hacia el borde
     const g = azar(0, 7), d = Math.sqrt(azar()) * 0.95;
     bolita(m, x + Math.cos(g) * d * r, suelo(x, z) + alto * (0.98 - 0.45 * d * d), z + Math.sin(g) * d * r, 0.032, 0.022);
@@ -133,6 +145,8 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
   mata(8.75, 2.9, 0.3, 0.6, hoja[2]);
   mata(1.6, -18.2, 0.5, 0.6); mata(3.4, -18.4, 0.5, 0.6);
 
+  planta = null;
+
   // Hierba alta al lado derecho y detrás; se dibuja de una sola vez
   const hojas = []; // un mechón: seis hojas finas abiertas hacia afuera
   for (let i = 0; i < 6; i++) {
@@ -143,12 +157,12 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
   mechon.setAttribute('position', new THREE.Float32BufferAttribute(hojas, 3));
   mechon.setAttribute('normal', new THREE.Float32BufferAttribute(hojas.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); // hacia arriba: la luz pareja del suelo
   const N = 5000, hierba = new THREE.InstancedMesh(mechon, mat(0xffffff, { side: THREE.DoubleSide }), N);
-  const pieza = new THREE.Object3D(), tono = new THREE.Color();
+  const mechones = [], pieza = new THREE.Object3D(), tono = new THREE.Color();
   for (let i = 0; i < N; i++) {
     const atras = i % 2, x = atras ? azar(-2.2, 14) : azar(10.1, 14), z = atras ? azar(-29, -19) : azar(-19, 1.5);
     const e = azar(0.5, 1.3);
     pieza.position.set(x, suelo(x, z), z); pieza.rotation.y = azar(0, 6); pieza.scale.setScalar(e); pieza.updateMatrix();
-    hierba.setMatrixAt(i, pieza.matrix);
+    hierba.setMatrixAt(i, pieza.matrix); mechones.push(pieza.matrix.clone());
     hierba.setColorAt(i, tono.set([0x7f9a55, 0x93a45e, 0xb3a86a, 0x6d8f48][i % 4]));
   }
   hierba.receiveShadow = true;
@@ -191,5 +205,17 @@ export function ponerEntorno({ escena, mat, caja, malla, M }) {
   };
   vecina(27, -14, 36, -5, 0xd9a3a0, 0x6d6a66);
   vecina(-22, -24, -13, -14, 0xe0cfa0, 0xa5483c);
+
+  const nada = new THREE.Matrix4().makeScale(0, 0, 0);
+  return zonas => { // zonas en metros de la planta: y hacia atrás
+    const tapa = (x, z, margen) => zonas.some(q => x > q.xa - margen && x < q.xb + margen && -z > q.ya - margen && -z < q.yb + margen);
+    for (const p of plantas) {
+      const fuera = tapa(p.x, p.z, 0.4);
+      for (const o of p.piezas) o.visible = !fuera;
+      for (const i of p.racimos) hojarasca.setMatrixAt(i, fuera ? nada : racimos[i][0]);
+    }
+    mechones.forEach((m, i) => hierba.setMatrixAt(i, tapa(m.elements[12], m.elements[14], 0.15) ? nada : m));
+    hojarasca.instanceMatrix.needsUpdate = hierba.instanceMatrix.needsUpdate = true;
+  };
 }
 

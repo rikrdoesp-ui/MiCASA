@@ -1,7 +1,7 @@
 // Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, levantarTabiques, cabe, luces, CUARTOS } from './frente.js';
+import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, levantarTabiques, levantarAnexos, cuartosNuevos, cabe, luces, CUARTOS } from './frente.js';
 import { crearPlanificador } from './planificador.js';
 import { crearFoto } from './foto.js';
 import { cielo } from './materiales.js';
@@ -71,7 +71,7 @@ function ponerTecho(visible) {
   bTecho.setAttribute('aria-pressed', String(!visible));
   pintar();
 }
-bTecho.addEventListener('click', () => ponerTecho(!techo.visible));
+bTecho.addEventListener('click', () => { ponerTecho(!techo.visible); avisar(`${techo.visible ? 'Con techo' : 'Sin techo'}. ${caminando ? AYUDA_CAMINAR : AYUDA_LIBRE}`); });
 
 // Caminar: altura de los ojos 1.60; mirar arrastrando; moverse con los botones o con las flechas / WASD
 // shortcut: sin choques con las paredes; se puede atravesarlas
@@ -238,24 +238,28 @@ bQuitar.addEventListener('click', () => {
   avisar(`${e.v.nombre}: ${e.v.quitada ? 'quitada' : 'puesta otra vez'}.${planificador.guardarVentanas()}`);
 });
 document.getElementById('b-restaurar').addEventListener('click', () => {
-  ponerVentanas([]);
-  avisar('Todas las ventanas están como hoy.' + planificador.guardarVentanas());
+  const tapadas = ponerVentanas([]);
+  avisar((tapadas ? `Las ventanas están como hoy, menos ${tapadas === 1 ? 'una: ahí hay' : tapadas + ': ahí hay'} una puerta nueva.` : 'Todas las ventanas están como hoy.') + planificador.guardarVentanas());
 });
 // Deja las ventanas como hoy más los cambios dados; el que ya no quepa se descarta
 function ponerVentanas(cambios) {
   for (const { v, hoy } of lista) Object.assign(v, { quitada: false }, hoy);
   const tocadas = cambios.flatMap(c => lista.filter(e => e.v.nombre === c.nombre).map(e => { Object.assign(e.v, { x: c.x, y: c.y, quitada: c.quitada }); return e; }));
   for (const e of tocadas) if (!e.v.quitada && !cabe(e.p, e.v)) Object.assign(e.v, { quitada: false }, e.hoy);
+  // Donde una ampliación abrió una puerta, la ventana queda quitada
+  const chocan = lista.filter(({ p, v }) => !v.quitada && p.puertas.some(q => q.paso && v.x < q.x + q.w + 0.05 && v.x + v.w > q.x - 0.05));
+  for (const { v } of chocan) v.quitada = true;
   paredes.forEach(levantar); marcar();
+  return chocan.length;
 }
 const leerVentanas = () => lista.filter(({ v, hoy }) => v.quitada || Math.abs(v.x - hoy.x) > 0.001 || Math.abs(v.y - hoy.y) > 0.001).map(({ v }) => ({ nombre: v.nombre, x: v.x, y: v.y, quitada: !!v.quitada }));
-// Puertas y ventanas de afuera en la planta: [x, y, x, y, es puerta]
+// Puertas y ventanas de afuera en la planta: [x, y, x, y, es puerta, la abre una ampliación]
 const esquina = new THREE.Vector3();
 const enPlanta = (p, x) => { p.nodo.updateWorldMatrix(true, false); p.nodo.localToWorld(esquina.set(x, 0, -0.075)); return [esquina.x, -esquina.z]; };
-const aberturas = () => paredes.flatMap(p => [...p.ventanas.filter(v => !v.quitada).map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), false]), ...p.puertas.map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), true])]);
+const aberturas = () => paredes.flatMap(p => [...p.ventanas.filter(v => !v.quitada).map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), false]), ...p.puertas.map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), true, !!v.paso])]);
 const planificador = crearPlanificador({
   ventanas: { leer: leerVentanas, poner: ponerVentanas }, aberturas,
-  aplicar: ws => { levantarTabiques(ws); pintar(); },
+  aplicar: (ws, anexos) => { levantarTabiques(ws); levantarAnexos(anexos); pintar(); },
   ver: nombre => { irA('#interior'); ponerTecho(false); avisar(`${nombre}, desde arriba y sin techo. ${AYUDA_LIBRE}`); },
 });
 
@@ -268,7 +272,7 @@ r.setAnimationLoop(() => {
     camara.rotation.set(cabeceo, -rumbo, 0, 'YXZ');
   } else if (orbita.update()) sucio = true;
   const [px, py] = [camara.position.x, -camara.position.z];
-  foto.alumbrar(caminando && CUARTOS.find(([xa, ya, xb, yb]) => px >= xa && px < xb && py >= ya && py < yb) || null);
+  foto.alumbrar(caminando && [...CUARTOS, ...cuartosNuevos].find(([xa, ya, xb, yb]) => px >= xa && px < xb && py >= ya && py < yb) || null);
   escena.fog.near = 110 + 1.5 * camara.position.length(); escena.fog.far = escena.fog.near + 500; // la bruma queda siempre más allá de la casa
   if (sucio) {
     sucio = false;

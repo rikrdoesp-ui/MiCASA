@@ -1,6 +1,7 @@
 // Comprueba el cálculo de paredes y materiales: npm test
 import assert from 'node:assert';
-import { HOY, arrastrar, pedazosFuera, copiar, correr, problema, diferencia, presupuesto, leer, comoCSV, comoTexto, textoTotal, bajo } from './plan.js';
+import { HOY, arrastrar, pedazosFuera, copiar, correr, problema, diferencia, presupuesto, leer, comoCSV, comoTexto, textoTotal, bajo, r2 } from './plan.js';
+import { sobrante, cubiertaDe, problemaAnexos, tramos, pasos, huecosDe, avisosAnexo, arrastrarAnexo } from './ampliar.js';
 const casi = (a, b, m) => assert(Math.abs(a - b) < 0.005, `${m}: ${a}, se esperaba ${b}`);
 const con = f => { const l = copiar(HOY); f(l); return l; };
 const pared = (o) => ({ id: 'n1', nombre: 'Nueva', huecos: [], ...o });
@@ -80,4 +81,61 @@ for (const w of [{ xa: 1e9 }, { huecos: [null] }, { id: '<b>' }, { id: 7 }, { id
   assert(r.propuestas.length === 0 && r.descartadas === 1);
 }
 assert.equal(leer({ ...copiar(bueno), propuestas: [{ id: 'a', paredes: [{ ...nueva.at(-1), tipo: { toString: 1 } }] }] }).propuestas[0].paredes[0].tipo, undefined);
+
+// Ampliaciones: cuarto de 4.00 x 3.50 pegado atrás, a la derecha de la terraza
+const P = (lado, a, b) => ({ lado, a, b, abajo: 0, arriba: 2.1, puerta: true }), V = (lado, a, b) => ({ lado, a, b, abajo: 1, arriba: 2, puerta: false });
+const cuarto = { id: 'a1', nombre: 'Cuarto', cerrada: true, tipo: 'bloque6', xa: 5.56, ya: 12.9, xb: 9.56, yb: 16.4, alto: 2.5, cae: 'atras', huecos: [P('frente', 1, 1.9), V('atras', 1.5, 2.5)] };
+const z = o => ({ ...cuarto, ...o }), sola = o => problemaAnexos([z(o)], HOY);
+assert.equal(sola({}), null);
+assert.deepEqual(tramos([cuarto], 0).map(t => [t.lado, !!t.contra]), [['frente', true], ['atras', false], ['izq', false], ['der', false]]);
+assert.deepEqual(pasos([cuarto]).map(h => [h.lado, h.a, h.b]), [['atras', 6.56, 7.46]]);
+for (const [o, dice] of [[{ ya: 12 }, 'casa'], [{ xa: 3.45 }, 'terraza'], [{ xb: 30, xa: 20 }, 'terreno'], [{ xb: 15.5, xa: 11.5 }, 'terreno'], [{ xa: 9 }, 'lado'], [{ alto: 2 }, 'alto'], [{ huecos: [V('frente', 1, 2)] }, 'solo puede ir una puerta'],
+  [{ huecos: [P('der', 3, 3.9)] }, 'fuera'], [{ huecos: [P('atras', 1, 1.9), V('atras', 1.5, 2.5)] }, 'enciman'], [{ cerrada: false }, 'abierta'], [{ xa: 9.56, xb: 12.5, ya: 2, yb: 5, cae: 'der', huecos: [P('izq', 1, 1.9)] }, 'pared de adentro']])
+  assert(sola(o)?.includes(dice), `${JSON.stringify(o)}: ${sola(o)}`);
+assert(problemaAnexos([cuarto], HOY, [[6, 12.8, 7, 12.8, false]]).includes('ventana de hoy'));
+// Cantidades a mano: tres paredes nuevas, más lo que sube sobre la pared de la casa (2.20), menos la ventana
+d = presupuesto(HOY, {}, undefined, [cuarto]).d;
+const h1 = 2.5 + 0.12 * 3.5;
+casi(d.nueva.bloque6, 4 * 2.5 + 2 * 3.5 * (2.5 + h1) / 2 + 4 * (h1 - 2.2) - 1, 'paredes de la ampliación');
+casi(d.caraVieja, 4 * 2.2 - 0.9 * 2.1, 'cara de la casa que queda adentro'); casi(d.zinc, 4.8 * 3.9 * Math.hypot(1, 0.12), 'zinc'); casi(d.carriola, 4.8 * 5, 'carriolas'); casi(d.canal, 4, 'canal'); casi(d.alero, 4, 'alero');
+casi(d.tumbada, 0.9 * 2.1, 'paso hacia la casa'); casi(d.acabado, 14 - 0.18 * 11, 'piso por dentro'); assert(d.puertas === 1 && d.ventanas === 1 && d.dinteles === 2 && d.nueva.bloque4 === 0);
+assert(presupuesto(HOY).renglones.length === 0 && presupuesto(HOY, {}, undefined, [z({ cerrada: false, huecos: [] })]).d.nueva.bloque6 === 0);
+// Un baño pegado al cuarto usa su pared, y la puerta entre los dos se abre en ella
+const bano = z({ id: 'a2', ya: 16.4, yb: 18.4, huecos: [P('frente', 2.8, 3.6)] }), dos = [cuarto, bano];
+assert.equal(problemaAnexos(dos, HOY), null);
+assert.equal(huecosDe(dos, 0, 'atras').length, 2); assert.equal(huecosDe(dos, 1, 'frente').length, 0);
+assert(problemaAnexos([cuarto, { ...bano, huecos: [P('frente', 1.8, 2.6)] }], HOY).includes('enciman'));
+assert(!avisosAnexo(dos, 1).includes('No tiene puerta.') && avisosAnexo([z({ huecos: [] })], 0).includes('No tiene puerta.') && avisosAnexo([cuarto], 0).some(t => t.includes('ingeniero')));
+// Arrastrar: se pega a la casa; el borde se estira; vuelve al mismo sitio
+assert.equal(arrastrarAnexo([z({ ya: 13.5, yb: 17 })], 'a1', 'todo', 0, -0.4)[0].ya, 12.9);
+assert.equal(arrastrarAnexo([cuarto], 'a1', 'yb', 0, 0.52)[0].yb, 16.9);
+assert.deepEqual(arrastrarAnexo(arrastrarAnexo([cuarto], 'a1', 1, 0.5, 0), 'a1', 1, -0.5, 0), [cuarto]);
+assert.deepEqual(arrastrarAnexo([cuarto], 'a1', 'xa', 1.9, 0)[0].huecos.map(h => [h.a, h.b]), [[1, 1.9], [1.01, 2.01]]); // se corren al achicar
+// Contacto parcial: baño detrás de la mitad del cuarto. El alero sigue en la mitad libre y hay canal entre los dos
+const medio = [z({ huecos: [P('frente', 1, 1.9), V('atras', 0.5, 1.5)] }), { ...bano, xa: 7.56, huecos: [P('frente', 0.9, 1.7)] }];
+assert.equal(problemaAnexos(medio, HOY), null);
+assert(cubiertaDe(medio, 0).some(q => q[1] === 16.4 && r2(q[0]) === 5.16 && q[2] === 7.56));
+casi(presupuesto(HOY, {}, undefined, medio).d.canal, 6, 'canal con la casa y entre ampliaciones');
+assert(problemaAnexos([z({ huecos: [P('atras', 1.5, 2.4)] }), { ...medio[1], huecos: [] }], HOY).includes('partida'));
+assert(!avisosAnexo([z({ huecos: [P('atras', 2.5, 3.4)] }), { ...medio[1], huecos: [] }], 1).includes('No tiene puerta.'));
+// Una terraza abierta con puerta a la casa no quita repello al cuarto
+const lateral = z({ id: 'a3', cerrada: false, xa: 9.56, xb: 12, ya: 2, yb: 6, cae: 'der', huecos: [P('izq', 2, 2.9)] });
+casi(presupuesto(HOY, {}, undefined, [cuarto, lateral]).d.caraVieja, 6.91, 'repello por dentro');
+assert(avisosAnexo([z({ xa: 9.56, xb: 12, ya: 0, yb: 3, cae: 'der', huecos: [] })], 0, [[9.5, 1.35, 9.5, 2.35, false]]).filter(t => /ventana|medidor/.test(t)).length === 2);
+// El techo de hoy se recorta bajo una ampliación más alta; bajo una más baja, no
+assert.equal(sobrante([0, 10, 9.56, 13.35], () => 2.2, [cuarto]).some(q => q[2] > 6 && q[3] > 13), false);
+assert.deepEqual(sobrante([0, 10, 9.56, 13.35], () => 3.5, [cuarto]).reduce((s, q) => s + (q[2] - q[0]) * (q[3] - q[1]), 0).toFixed(3), (9.56 * 3.35).toFixed(3));
+// Todo renglón con precio lo conserva al guardar
+const todos = presupuesto([...HOY.filter(w => w.id !== 'h6'), pared({ xa: 0.5, ya: 3, xb: 2.5, yb: 3, tipo: 'gypsum' }), pared({ id: 'n2', xa: 4, ya: 3, xb: 6, yb: 3, huecos: [{ a: 4.5, b: 5.4, abajo: 0, arriba: 2.1, puerta: true }] })], {}, undefined, [cuarto]).renglones;
+assert.equal(Object.keys(leer({ ...copiar(bueno), precios: Object.fromEntries(todos.map(q => [q.id, 1])) }).precios).length, todos.length);
+// Guardar y leer; lo de antes sin ampliaciones sigue sirviendo, y la basura se descarta
+const conAnexo = a => leer({ ...copiar(bueno), propuestas: [{ id: 'a', paredes: copiar(HOY), anexos: a }] });
+const alta = z({ xb: 9.5, yb: 27.9, alto: 4, cae: 'frente', huecos: [{ ...V('atras', 1, 2), abajo: 4.5, arriba: 5.4 }] });
+assert.equal(problemaAnexos([alta], HOY), null); assert.equal(conAnexo([alta]).descartadas, 0);
+assert.deepEqual(conAnexo(dos).propuestas[0].anexos, dos); assert.deepEqual(leido.propuestas[0].anexos, []);
+for (const o of [{ id: 'x' }, { cae: 'toString' }, { alto: NaN }, { huecos: [null] }, { huecos: [{ ...P('frente', 1, 1.9), lado: 3 }] }, { xa: 0 }, { ya: '1' }]) assert.equal(conAnexo([z(o)]).descartadas, 1);
+assert.equal(conAnexo({}).descartadas, 1);
+// Un archivo al máximo no congela el teléfono
+const llena = Array.from({ length: 20 }, (_, i) => ({ ...cuarto, id: 'a' + (i + 1), xa: 0, xb: 9, ya: 18 + i * 1.2, yb: 19.2 + i * 1.2, huecos: Array.from({ length: 20 }, (_, k) => V(i % 2 ? 'frente' : 'atras', r2(0.12 + k * 0.44), r2(0.52 + k * 0.44))) }));
+const t0 = performance.now(); problemaAnexos(llena, HOY); assert(performance.now() - t0 < 400, 'lento: ' + (performance.now() - t0));
 console.log('plan bien');

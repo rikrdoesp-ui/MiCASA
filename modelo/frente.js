@@ -4,10 +4,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ponerEntorno } from './entorno.js';
 import { bloqueVisto, pintura, repello, cemento, cesped, grava, madera, zinc, paredInterior, laminas, cielo as fondo } from './materiales.js';
 
-import { LARGO, FONDO_CASA, ALTO_CUMBRERA, ALTO_ATRAS, CUMBRERA, ATRAS_RECTO, METIDO, GRUESO, ALTO_INT, QUIEBRE, CAIDA_ATRAS, bajo, HOY, enX, eje, grueso } from './plan.js';
+import { LARGO, FONDO_CASA, ALTO_CUMBRERA, ALTO_ATRAS, CUMBRERA, ATRAS_RECTO, METIDO, GRUESO, ALTO_PARED, ALTO_INT, QUIEBRE, CAIDA_ATRAS, bajo, HOY, enX, eje, grueso } from './plan.js';
+import { TERRAZA, tramos, huecosDe, pasos, techoEn, pisoDe, suelos, cubiertaDe, sobrante, PORTAL, fijo, aLoAncho } from './ampliar.js';
 
 // Medido con cinta (LEVANTAMIENTO.md)
-const ALTO_PARED = 2.80;
 const DESNIVEL = 0.05; // el piso baja a la izquierda de la segunda columna
 const VENTANAS = [
   { nombre: 'Frente: cuarto principal', piso: -DESNIVEL, x: 0.75, y: 1.07 - DESNIVEL, w: 1.00, h: 1.00 },
@@ -31,7 +31,7 @@ const PUERTAS_T = [{ x: 0, w: 0.96, h: 2.10 }]; // alto estimado; x medida desde
 const VENTANAS_T = [{ nombre: 'Atrás: cocina', x: 0.96 + 0.76, y: 2.20 - 0.20 - 0.85, w: 0.87, h: 0.85 }];
 
 // Estimado por la foto: reemplazar al medir
-const FONDO = 2.40; // medido
+const FONDO = -PORTAL.ya; // medido
 const COL = 0.23; // medido
 const COLUMNAS = [0.115, 3.495, 6.575, 9.475]; // centros, según separaciones medidas 3.15, 2.85 y 2.67
 const CAPITEL = 1.85, REMATE = 0.05, VUELO = (0.32 - COL) / 2; // medido
@@ -98,6 +98,10 @@ function caja(m, x0, y0, z0, x1, y1, z1) {
 // Pared vista de frente, con sus huecos; contorno de izquierda a derecha, por arriba
 // afuera: material de la cara exterior (repello sin pintar, bloque); por dentro sigue pintada
 export const paredes = [];
+const alturaEn = (contorno, x) => { // alto de la pared en x
+  const i = Math.max(1, contorno.findIndex(q => q[0] >= x - 0.001)), [a, b] = [contorno[i - 1], contorno[i]];
+  return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+};
 function pared(contorno, ventanas, puertas, afuera = M.pared) {
   const p = { contorno, ventanas, puertas, afuera, nodo: new THREE.Group() };
   grupo.add(p.nodo);
@@ -105,28 +109,32 @@ function pared(contorno, ventanas, puertas, afuera = M.pared) {
   levantar(p);
 }
 // Arma la pared, o la rehace después de mover o quitar (quitada: true) una ventana
-export function levantar({ contorno, ventanas: todas, puertas, afuera, nodo }) {
+// pintados: tramos [de, a] que quedaron dentro de una ampliación y van repellados y pintados por fuera
+export function levantar({ contorno, ventanas: todas, puertas, afuera, nodo, base = SUELO, pintados = [] }) {
   const antes = grupo, ventanas = todas.filter(v => !v.quitada);
   for (const o of nodo.children) o.geometry.dispose();
   nodo.clear();
   grupo = nodo;
   const largo = contorno.at(-1)[0];
-  const forma = new THREE.Shape([[0, SUELO], [largo, SUELO], ...contorno.toReversed()].map(q => new THREE.Vector2(...q)));
+  const forma = new THREE.Shape([[0, base], [largo, base], ...contorno.toReversed()].map(q => new THREE.Vector2(...q)));
   for (const { x, y = 0, w, h } of [...ventanas, ...puertas])
     forma.holes.push(new THREE.Path([[x, y], [x, y + h], [x + w, y + h], [x + w, y]].map(q => new THREE.Vector2(...q))));
   malla(new THREE.ExtrudeGeometry(forma, { depth: GRUESO - 0.02, bevelEnabled: false }), M.pared, 0, 0, -GRUESO);
   malla(new THREE.ExtrudeGeometry(forma, { depth: 0.03, bevelEnabled: false }), afuera, 0, 0, -0.02); // sale 1 cm para tapar las puntas de los tabiques
+  for (const [a, b] of pintados) {
+    const alto = x => alturaEn(contorno, x);
+    const capa = new THREE.Shape([[a, 0], [b, 0], [b, alto(b)], ...contorno.filter(q => q[0] > a && q[0] < b).toReversed(), [a, alto(a)]].map(q => new THREE.Vector2(...q)));
+    for (const { x, y = 0, w, h } of [...ventanas, ...puertas]) { const x0 = Math.max(x, a + 0.005), x1 = Math.min(x + w, b - 0.005), y0 = Math.max(y, 0.005); if (x1 - x0 > 0.01) capa.holes.push(new THREE.Path([[x0, y0], [x0, y + h], [x1, y + h], [x1, y0]].map(q => new THREE.Vector2(...q)))); }
+    malla(new THREE.ExtrudeGeometry(capa, { depth: 0.012, bevelEnabled: false }), M.pared, 0, 0, 0.008);
+  }
   ventanas.forEach(ventana);
   puertas.forEach(puerta);
   grupo = antes;
 }
 // ¿Cabe la ventana v ahí? Dentro de la pared, bajo el cielo raso (2.40, o 0.08 bajo el techo donde baja; contorno cóncavo: basta mirar las dos esquinas de arriba) y sin tocar otro hueco
 export function cabe({ contorno, ventanas, puertas }, v) {
-  const m = 0.0999, techoEn = x => {
-    const i = Math.max(1, contorno.findIndex(q => q[0] >= x)), [a, b] = [contorno[i - 1], contorno[i]];
-    return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
-  };
-  return v.x >= m && v.x + v.w <= contorno.at(-1)[0] - m && v.y >= m && v.y + v.h <= Math.min(2.40, techoEn(v.x) - 0.08, techoEn(v.x + v.w) - 0.08) - m
+  const m = 0.0999, tope = x => alturaEn(contorno, x) - 0.08;
+  return v.x >= m && v.x + v.w <= contorno.at(-1)[0] - m && v.y >= m && v.y + v.h <= Math.min(2.40, tope(v.x), tope(v.x + v.w)) - m
     && [...ventanas.filter(o => o.nombre !== v.nombre && !o.quitada), ...puertas].every(({ x, y = 0, w, h }) =>
       v.x >= x + w + m || v.x + v.w <= x - m || v.y >= y + h + m || v.y + v.h <= y - m);
 }
@@ -242,36 +250,19 @@ const CAIDA_FRENTE = (ALTO_CUMBRERA - ALTO_PARED) / CUMBRERA;
 const techoY = z => 0.08 + (z > 0 ? ALTO_PARED - CAIDA * z
   : z > -CUMBRERA ? ALTO_PARED - CAIDA_FRENTE * z
   : ALTO_CUMBRERA + CAIDA_ATRAS * (z + CUMBRERA));
-grupo = techo;
-for (const [za, zb] of [[0, zF], [-CUMBRERA, 0], [-FONDO_CASA + METIDO - 0.25, -CUMBRERA]]) {
-  const lamina = new THREE.PlaneGeometry(x1 - x0, zb - za, 900, 1);
-  lamina.rotateX(-Math.PI / 2);
-  const p = lamina.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const z = p.getZ(i) + (za + zb) / 2;
-    p.setXYZ(i, p.getX(i) + (x0 + x1) / 2, techoY(z) + 0.02 * Math.sin(p.getX(i) * 2 * Math.PI / 0.15), z);
-  }
-  lamina.computeVertexNormals();
-  malla(uvMetros(lamina), M.techo, 0, 0, 0);
-}
-caja(M.viga, x0, VIGA_ARRIBA, zc - 0.05, x1, techoY(zc) - 0.035, zc + 0.05);
-for (const z of [0.1, 0.85, 1.6, zF - 0.08, -1.3, -2.5, -3.7, -5, -6.3, -7.6, -8.9, -10.2, -11.5, -12.8]) caja(M.viga, x0, techoY(z) - 0.11, z - 0.03, x1, techoY(z) - 0.035, z + 0.03);
-grupo = escena;
+// Techo de hoy por tramos: [x, y, x, y] en la planta y su alto. Con una ampliación más alta encima, ahí se recorta (levantarAnexos)
+const CASA_Y = FONDO_CASA - METIDO + 0.25, PISO_TERRAZA = -0.15, ALTO_TERRAZA = PISO_TERRAZA + 2.02; // escalón de 0.15 bajando de la casa
+const enCasa = (x, y) => techoY(-y), enTerraza = (x, y) => ALTO_ATRAS + (ALTO_TERRAZA - ALTO_ATRAS) * (y - FONDO_CASA) / (TERRAZA.yb + 0.15 - FONDO_CASA);
+const LAMINAS = [[x0, -zF, x1, 0, enCasa], [x0, 0, x1, CUMBRERA, enCasa], [x0, CUMBRERA, x1, CASA_Y, enCasa], [TERRAZA.xa - 0.15, FONDO_CASA, TERRAZA.xb + 0.15, TERRAZA.yb + 0.15, enTerraza]];
+const CARRIOLAS = [0.1, 0.85, 1.6, zF - 0.08, -1.3, -2.5, -3.7, -5, -6.3, -7.6, -8.9, -10.2, -11.5, -12.8].map(z => [x0, -z - 0.03, x1, -z + 0.03]);
 
 // Terraza de atrás. Medido: fondo 4.60 hasta las columnas, ancho 6.00 desde 5.95 de la esquina trasera derecha, 2.02 de alto en el borde
 {
-  const xa = LARGO - 5.95 - 6.00, xb = LARGO - 5.95, z0 = -FONDO_CASA, z1 = z0 - 4.60, piso = -0.15, alto = piso + 2.02; // escalón de 0.15 bajando de la casa
+  const { xa, xb } = TERRAZA, z0 = -FONDO_CASA, z1 = -TERRAZA.yb, piso = PISO_TERRAZA, alto = ALTO_TERRAZA;
   caja(M.cemento, xa, piso - 0.15, z1, xb, piso, z0); // cemento
   // Tres columnas de bloque de 0.40 (medido). shortcut: posiciones estimadas (puntas y centro), medir la separación
   for (const x of [xa + 0.20, (xa + xb) / 2, xb - 0.20]) caja(M.bloque, x - 0.20, piso, z1, x + 0.20, piso + 1.85, z1 + 0.40); // alto medido desde el piso de la terraza
   for (const y of [piso + 1.85, (piso + 1.85 + alto) / 2]) caja(M.viga, xa, y, z1 + 0.12, xb, y + (alto - piso - 1.85) / 2, z1 + 0.28); // dos carriolas, una sobre otra
-  {
-  grupo = techo;
-  const chapa = new THREE.PlaneGeometry(xb - xa + 0.30, Math.hypot(4.75, ALTO_ATRAS - alto));
-  chapa.rotateX(-Math.PI / 2 - Math.atan2(ALTO_ATRAS - alto, 4.75));
-  malla(uvMetros(chapa), M.techo, (xa + xb) / 2, (ALTO_ATRAS + alto) / 2, z0 - 2.375);
-  grupo = escena;
-  }
 }
 
 // Terreno: acompaña el desnivel del piso; shortcut: escalón recto en la columna 2, medir dónde baja de verdad
@@ -280,7 +271,7 @@ caja(M.cesped, COLUMNAS[1], SUELO - 0.1, -FONDO_CASA, 50, -ESCALON, 40);
 // shortcut: detrás de la casa el terreno se supone 0.05 bajo el piso de la terraza; medirlo
 caja(M.cesped, -40, -0.40, -200, 80, -0.20, -FONDO_CASA);
 caja(M.cesped, 16, SUELO - 0.1, -FONDO_CASA, 80, -ESCALON, 40); // el resto del terreno al lado derecho
-ponerEntorno({ escena, mat, caja, malla, M });
+const despejar = ponerEntorno({ escena, mat, caja, malla, M });
 caja(M.grava, -1, SUELO, FONDO + 0.5, COLUMNAS[1], SUELO + 0.01, 12.2);
 caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2);
 
@@ -336,6 +327,90 @@ export function levantarTabiques(lista) {
   grupo = antes;
 }
 levantarTabiques(HOY);
+
+// ---- Ampliaciones (ampliar.js) ----
+const obra = new THREE.Group(), cubierta = new THREE.Group(), [, MURO_DER, MURO_ATRAS, , MURO_IZQ] = paredes;
+escena.add(obra); techo.add(cubierta);
+export const cuartosNuevos = []; // para la lámpara al caminar, como CUARTOS
+// Zinc ondulado sobre un rectángulo de la planta, con el alto que dé la función; las ondas corren hacia donde baja
+function lamina(xa, ya, xb, yb, alto, ondaEnX = true) {
+  const n = l => Math.max(8, Math.ceil(l / 0.0115)), geo = new THREE.PlaneGeometry(xb - xa, yb - ya, ondaEnX ? n(xb - xa) : 1, ondaEnX ? 1 : n(yb - ya)).rotateX(-Math.PI / 2), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + (xa + xb) / 2, y = (ya + yb) / 2 - p.getZ(i);
+    p.setXYZ(i, x, alto(x, y) + 0.02 * Math.sin((ondaEnX ? x : y) * 2 * Math.PI / 0.15), -y);
+  }
+  geo.computeVertexNormals();
+  malla(uvMetros(geo), M.techo, 0, 0, 0);
+}
+// Pieza recta que sigue la caída del techo: de lo a hi metros respecto al alto dado
+function inclinada(m, xa, ya, xb, yb, alto, lo, hi) {
+  const geo = new THREE.BoxGeometry(xb - xa, 1, yb - ya), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + (xa + xb) / 2, y = (ya + yb) / 2 - p.getZ(i); p.setXYZ(i, x, alto(x, y) + (p.getY(i) > 0 ? hi : lo), -y); }
+  geo.computeVertexNormals();
+  malla(uvMetros(geo), m, 0, 0, 0);
+}
+// Hacia dónde mira cada pared por fuera: dónde empieza, giro, y su x según los metros de la planta
+const ORIENTAR = { frente: (c, a, b) => [a, -c, 0, t => t - a], atras: (c, a, b) => [b, -c, Math.PI, t => b - t], der: (c, a, b) => [c, -a, Math.PI / 2, t => t - a], izq: (c, a, b) => [c, -b, -Math.PI / 2, t => b - t] };
+export function levantarAnexos(lista) {
+  const antes = grupo;
+  for (const g of [obra, cubierta]) { g.traverse(o => o.geometry?.dispose()); g.clear(); }
+  cuartosNuevos.length = 0;
+  despejar(lista);
+  grupo = cubierta;
+  for (const [xa, ya, xb, yb, alto] of LAMINAS) for (const q of sobrante([xa, ya, xb, yb], alto, lista)) lamina(...q, alto);
+  for (const q of CARRIOLAS) for (const [xa, ya, xb, yb] of sobrante(q, enCasa, lista)) { const y = enCasa(0, (q[1] + q[3]) / 2); caja(M.viga, xa, y - 0.11, -yb, xb, y - 0.035, -ya); }
+  // Pasos hacia la casa: puertas nuevas en sus paredes de afuera
+  const nuevas = pasos(lista), tapados = lista.flatMap((z, i) => z.cerrada ? tramos(lista, i).filter(t => t.contra?.casa).map(t => ({ lado: t.contra.lado, a: t.a, b: t.b })) : []);
+  for (const [p, lado, local] of [[MURO_DER, 'der', h => h.a], [MURO_ATRAS, 'atras', h => LARGO - h.b], [MURO_IZQ, 'izq', h => FONDO_CASA - METIDO - h.b]]) {
+    p.puertas = [...p.puertas.filter(q => !q.paso), ...nuevas.filter(h => h.lado === lado).map(h => ({ x: local(h), w: h.b - h.a, h: h.arriba, paso: true }))];
+    p.pintados = tapados.filter(t => t.lado === lado).map(t => { const x = local(t); return [x, x + t.b - t.a]; });
+    levantar(p);
+  }
+  lista.forEach((z, i) => {
+    const piso = pisoDe(z), [hondo] = suelos(z), alto = (x, y) => techoEn(z, x, y), ts = tramos(lista, i);
+    grupo = obra;
+    caja(z.cerrada ? ACABADOS.piso : M.cemento, z.xa, hondo - 0.1, -z.yb, z.xb, piso, -z.ya);
+    for (const t of ts) {
+      const [x, zz, giro, local] = ORIENTAR[t.lado](fijo(z, t.lado), t.a, t.b), L = t.b - t.a;
+      const arriba = l => aLoAncho(t.lado) ? alto(l, fijo(z, t.lado)) : alto(fijo(z, t.lado), l);
+      if (!z.cerrada && t.contra) continue;
+      if (!z.cerrada) { // columnas y viga en los lados libres
+        const n = Math.ceil(L / 4), c = fijo(z, t.lado), hacia = t.lado === 'atras' || t.lado === 'der' ? -1 : 1, q = (a, b, s0, s1) => { const [c0, c1] = [c + hacia * s0, c + hacia * s1].sort((p, r) => p - r); return aLoAncho(t.lado) ? [a, c0, b, c1] : [c0, a, c1, b]; };
+        for (let k = 0; k <= n; k++) { const l = Math.min(t.b - 0.25, Math.max(t.a, t.a + L * k / n - 0.125)), [xa, ya, xb, yb] = q(l, l + 0.25, 0, 0.25); caja(M.columna, xa, piso, -yb, xb, Math.min(alto(xa, ya), alto(xb, yb)) - 0.30, -ya); }
+        inclinada(M.pared, ...q(t.a, t.b, 0.05, 0.20), alto, -0.40, -0.12);
+        continue;
+      }
+      const nodo = new THREE.Group(); nodo.position.set(x, 0, zz); nodo.rotation.y = giro; obra.add(nodo);
+      if (!t.contra) {
+        const hs = huecosDe(lista, i, t.lado).filter(h => h.a > t.a - 0.001 && h.b < t.b + 0.001).map(h => ({ x: Math.min(local(h.a), local(h.b)), y: h.abajo, w: h.b - h.a, h: h.arriba - h.abajo, puerta: h.puerta }));
+        levantar({ contorno: [t.a, t.b].map(l => [local(l), arriba(l) - 0.04]).sort((p, q) => p[0] - q[0]), ventanas: hs.filter(h => !h.puerta), puertas: hs.filter(h => h.puerta), afuera: M.pared, nodo, base: hondo - 0.05 });
+        continue;
+      }
+      // Donde topa con una pared que ya está, solo se levanta lo que falta hasta el techo nuevo
+      grupo = nodo;
+      const n = Math.ceil(L / 0.25), pares = Array.from({ length: n + 1 }, (_, k) => { const l = t.a + L * k / n; return [local(l), t.contra.alto(l) - 0.02, arriba(l) - 0.04]; });
+      for (let k = 0, tira = []; k <= n + 1; k++) {
+        if (pares[k] && pares[k][2] - pares[k][1] > 0.02) { tira.push(pares[k]); continue; }
+        if (tira.length > 1) { // la pared de la vecina está del otro lado de la línea
+          const forma = new THREE.Shape([...tira.map(([d, b]) => [d, b]), ...tira.toReversed().map(([d, , a]) => [d, a])].map(q => new THREE.Vector2(...q)));
+          malla(new THREE.ExtrudeGeometry(forma, { depth: GRUESO, bevelEnabled: false }), M.pared, 0, 0, 0);
+        }
+        tira = [];
+      }
+      grupo = obra;
+    }
+    if (z.cerrada) cuartosNuevos.push([z.xa, z.ya, z.xb, z.yb]);
+    grupo = cubierta;
+    const baja = aLoAncho(z.cae), techos = cubiertaDe(lista, i), k = baja ? 1 : 0, a = Math.min(...techos.map(q => q[k])), b = Math.max(...techos.map(q => q[k + 2])), n = Math.ceil((b - a) / 1.2);
+    for (const q of techos) {
+      lamina(...q, alto, baja);
+      for (let c = 0; c <= n; c++) { const l = a + 0.04 + (b - a - 0.08) * c / n; if (l > q[k] && l < q[k + 2]) inclinada(M.viga, ...(baja ? [q[0], l - 0.03, q[2], l + 0.03] : [l - 0.03, q[1], l + 0.03, q[3]]), alto, -0.12, -0.04); }
+    }
+    if (z.cerrada) caja(laminas, z.xa + 0.02, Math.min(ALTO_INT, z.alto - 0.14), -z.yb + 0.02, z.xb - 0.02, Math.min(ALTO_INT, z.alto - 0.14) + 0.02, -z.ya - 0.02);
+  });
+  grupo = antes;
+}
+levantarAnexos([]);
 
 // Piso de cada espacio como se ve en las fotos 07 a 21. Dibujo de las baldosas hecho a mano en un canvas: es parecido, no igual
 {

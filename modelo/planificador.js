@@ -1,6 +1,8 @@
 // Pantalla para planificar: plano que se edita con el dedo, propuestas guardadas en este equipo y lista de materiales
-import { HOY, LARGO, FONDO_CASA, ATRAS_RECTO, METIDO, GRUESO, TIPOS, RENDIMIENTOS, RENDIMIENTO_MIN, r2, copiar, enX, eje, conEje, grueso, pedazosFuera, correr, arrastrar, problema,
+import { HOY, LARGO, FONDO_CASA, ATRAS_RECTO, METIDO, GRUESO, TIPOS, MAX, RENDIMIENTOS, RENDIMIENTO_MIN, r2, copiar, enX, eje, conEje, grueso, pedazosFuera, correr, arrastrar, problema,
   presupuesto, rendimientosBase, textoTotal, comoTexto, comoCSV, leer, AVISO_INGENIERO } from './plan.js';
+import { LADOS, PORTAL, TERRAZA, acomodar, aLoAncho, fijo, rango, enLado, pisoDe, altoMayor, tramos, huecosDe, pasos, problemaAnexos, avisosAnexo, arrastrarAnexo } from './ampliar.js';
+import { LINDERO } from './terreno-datos.js';
 
 const CLAVE = 'casa-padres.plan'; // el dominio se comparte con otras apps: el nombre lleva prefijo
 const $ = id => document.getElementById(id);
@@ -15,14 +17,17 @@ const elemSVG = (tipo, atributos, texto) => {
 const cuantas = (n, que) => `${n} ${que}${n === 1 ? '' : 's'}`;
 const numero = t => { const s = t.trim().replace(',', '.'); return /^\d+(\.\d+)?$|^\.\d+$/.test(s) ? Number(s) : null; };
 
-// ventanas: { leer(): cambios de hoy, poner(cambios) }; aberturas(): puertas y ventanas de afuera en la planta; aplicar(paredes): las levanta en 3D; ver(): muestra el 3D
+// ventanas: { leer(): cambios de hoy, poner(cambios) }; aberturas(): puertas y ventanas de afuera en la planta; aplicar(paredes, ampliaciones): las levanta en 3D; ver(): muestra el 3D
 export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
   const dialogo = $('planificador'), plano = $('pl-plano');
   const vacio = () => ({ formato: 'casa-padres-plan', activa: null, propuestas: [], precios: {}, rendimientos: {} });
-  let datos = vacio(), sel = null, pestana = 'plano', borrador = null;
+  let datos = vacio(), sel = null, pestana = 'plano', borrador = null, borradorA = null; // sel: id de pared, 'fuera:' + id de una tumbada o 'anexo:' + id de una ampliación
   const historia = [];
   const activa = () => datos.propuestas.find(p => p.id === datos.activa) ?? null;
   const paredes = () => borrador ?? activa()?.paredes ?? HOY;
+  const anexos = () => borradorA ?? activa()?.anexos ?? [];
+  const anexoSel = () => sel?.startsWith('anexo:') ? anexos().find(z => z.id === sel.slice(6)) : undefined;
+  const deAfuera = () => aberturas().filter(a => !a[5]); // sin las puertas que abre una ampliación
   const rend = () => ({ ...rendimientosBase(), ...datos.rendimientos });
   const nombreActivo = () => activa()?.nombre ?? 'Casa de hoy';
   const avisar = t => { $('pl-aviso').textContent = t; };
@@ -59,24 +64,33 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     dibujar();
     avisar(mensaje + (bien ? '' : FALLO));
   }
-  function aplicarTodo() { aplicar(paredes()); ventanas.poner(activa()?.ventanas ?? []); }
+  function aplicarTodo() { aplicar(paredes(), anexos()); ventanas.poner(activa()?.ventanas ?? []); }
   const nombreLibre = base => { let n = base, i = 2; while (datos.propuestas.some(p => p.nombre === n)) n = `${base} (${i++})`; return n; };
   const numerada = () => { let i = 1; while (datos.propuestas.some(p => p.nombre === `Propuesta ${i}`)) i++; return `Propuesta ${i}`; };
   function agregarPropuesta(p) {
-    const nueva = { id: nuevoId(), nombre: p ? nombreLibre(`Copia de ${p.nombre}`.slice(0, 36)) : numerada(), paredes: copiar(p?.paredes ?? HOY), ventanas: copiar(p?.ventanas ?? []) };
+    const nueva = { id: nuevoId(), nombre: p ? nombreLibre(`Copia de ${p.nombre}`.slice(0, 36)) : numerada(), paredes: copiar(p?.paredes ?? HOY), ventanas: copiar(p?.ventanas ?? []), anexos: copiar(p?.anexos ?? []) };
     datos.propuestas.push(nueva); datos.activa = nueva.id;
     return nueva;
   }
   // La casa de hoy no se toca: el primer cambio abre una propuesta
   const editable = () => activa() ?? agregarPropuesta();
-  const sinCupo = () => { if (datos.propuestas.length < 50) return false; avisar('Ya hay 50 propuestas. Borra una para seguir.'); return true; };
+  const sinCupo = () => { if (datos.propuestas.length < MAX.propuestas) return false; avisar('Ya hay 50 propuestas. Borra una para seguir.'); return true; };
   function ponerParedes(lista, mensaje) {
-    const mal = problema(lista);
-    if (mal) { avisar(mal); dibujar(); return false; }
+    const mal = problema(lista) ?? problemaAnexos(anexos(), lista);
+    if (mal) { avisar(mal + ' No se cambió nada.'); dibujar(); return false; }
     if (!activa() && sinCupo()) { dibujar(); return false; }
     const nota = avisoVentana(lista);
     const nueva = !activa();
     cambiar(() => { editable().paredes = copiar(lista); }, (nueva ? `Se creó "${numerada()}"; la casa de hoy queda igual. ` : '') + mensaje + nota);
+    return true;
+  }
+  function ponerAnexos(lista, mensaje) {
+    const mal = problemaAnexos(lista, paredes(), deAfuera());
+    if (mal) { avisar(mal + ' No se cambió nada.'); dibujar(); return false; }
+    if (!activa() && sinCupo()) { dibujar(); return false; }
+    const nueva = !activa(), avisosDe = l => { const i = l.findIndex(z => 'anexo:' + z.id === sel); return i < 0 ? [] : avisosAnexo(l, i, deAfuera()); };
+    const antes = avisosDe(anexos()), nuevos = avisosDe(lista).filter(t => !antes.includes(t)).map(t => ' ' + t).join('');
+    cambiar(() => { editable().anexos = copiar(lista); }, (nueva ? `Se creó "${numerada()}"; la casa de hoy queda igual. ` : '') + mensaje + nuevos);
     return true;
   }
   // Una pared que termina en medio de una puerta o ventana de afuera se permite, pero se avisa
@@ -96,25 +110,32 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
   const textoMedida = n => n.toFixed(2);
   function dibujar() {
     dibujarPlano();
-    if (borrador) return;
+    if (borrador || borradorA) return;
     const foco = document.activeElement?.id;
     dibujarPanel();
     dibujarMateriales();
-    dibujarPropuestas();
+    if (pestana === 'propuestas') dibujarPropuestas();
     $('pl-propuesta').replaceChildren(new Option('Casa de hoy', ''), ...datos.propuestas.map(p => new Option(p.nombre, p.id)));
     $('pl-propuesta').value = datos.activa ?? '';
     $('pl-total').textContent = textoTotal(actual());
     $('pl-deshacer').disabled = !historia.length;
-    if (foco && dialogo.open && document.activeElement?.id !== foco) {
+    if (foco && dialogo.open && (document.activeElement?.id !== foco || document.activeElement.disabled)) {
       const mismo = $(foco);
       (mismo && !mismo.disabled && mismo.offsetParent ? mismo : $({ plano: 'pl-pared', materiales: 'pl-csv', propuestas: 'pl-nueva' }[pestana])).focus({ preventScroll: true });
     }
+    if (foco && dialogo.open && document.activeElement?.closest('.pl-panel') && (foco !== document.activeElement.id || document.activeElement.type === 'button')) document.activeElement.scrollIntoView({ block: 'nearest' });
   }
   function dibujarPlano() {
+    if (!gesto) encuadrar();
     const g = [], ws = paredes(), xa = LARGO - ATRAS_RECTO, ya = FONDO_CASA - METIDO, e = GRUESO;
     g.push(elemSVG('path', { class: 'afuera', 'fill-rule': 'evenodd',
       d: `M0 0H${LARGO}V${FONDO_CASA}H${xa}V${ya}H0ZM${e} ${e}V${ya - e}H${xa - e}V${FONDO_CASA - e}H${LARGO - e}V${e}Z` }));
-    for (const [a, b, c, d, puerta] of aberturas()) g.push(...['contorno', puerta ? 'hueco' : 'vidrio'].map(k => elemSVG('line', { class: k, x1: a, y1: b, x2: c, y2: d })));
+    g.unshift(elemSVG('polygon', { class: 'lindero', points: LINDERO.map(([x, z]) => `${x},${-z}`).join(' ') }),
+      ...[PORTAL, TERRAZA].map(q => elemSVG('rect', { class: 'techado', x: q.xa, y: q.ya, width: q.xb - q.xa, height: q.yb - q.ya })));
+    const encima = [];
+    dibujarAnexos(g, encima);
+    g.push(...encima);
+    for (const [a, b, c, d, puerta] of deAfuera()) g.push(...(puerta ? ['contorno', 'hueco'] : ['contorno', 'vidrio', 'raya']).map(k => elemSVG('line', { class: k, x1: a, y1: b, x2: c, y2: d })));
     const rect = (w, clase, a, b, grosor) => { const { c } = eje(w), m = grosor / 2;
       return enX(w) ? elemSVG('rect', { class: clase, x: a, y: c - m, width: b - a, height: grosor }) : elemSVG('rect', { class: clase, x: c - m, y: a, width: grosor, height: b - a }); };
     for (const h of HOY) for (const [a, b] of pedazosFuera(h, ws)) g.push(rect(h, 'tumbada', a, b, 0.12));
@@ -131,17 +152,73 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
       g.push(t);
     }
     if (w) { const { c, l0, l1 } = eje(w); for (const l of [l0, l1]) g.push(elemSVG('circle', { class: 'punta', r: 0.17, ...(enX(w) ? { cx: l, cy: c } : { cx: c, cy: l }) })); }
-    g.push(elemSVG('text', { class: 'lado', x: LARGO / 2, y: -0.2 }, 'Frente (calle)'), elemSVG('text', { class: 'lado', x: LARGO / 2, y: ya + 0.42 }, 'Atrás (terraza)'));
+    g.push(elemSVG('text', { class: 'lado', x: LARGO / 2, y: -0.2 }, 'Frente (calle)'), elemSVG('text', { class: 'lado', x: TERRAZA.xa + 4, y: ya + 0.5 }, 'Atrás (terraza)'));
     plano.replaceChildren(...g);
+  }
+
+  // El plano muestra la casa; con ampliaciones se aleja para que quepan, con espacio para moverlas
+  function encuadrar() {
+    const zs = anexos(), m = 1.6, xa = Math.min(-0.35, ...zs.map(z => z.xa - m)), ya = Math.min(-0.6, ...zs.map(z => z.ya - m));
+    const xb = Math.max(9.91, ...zs.map(z => z.xb + m)), yb = Math.max(13.65, ...zs.map(z => z.yb + m));
+    plano.setAttribute('viewBox', `${xa} ${ya} ${xb - xa} ${yb - ya}`);
+    const escala = plano.getScreenCTM()?.a; // pixeles por metro
+    plano.setAttribute('font-size', escala ? Math.min(0.7, Math.max(0.34, 11 / escala)) : 0.4);
+  }
+  function dibujarAnexos(g, encima) {
+    const zs = anexos(), elegido = anexoSel();
+    zs.forEach((z, i) => {
+      const caja = (clase, lado, a, b, s0, s1) => { // tira a lo largo de un lado, de s0 a s1 metros hacia adentro
+        const c = fijo(z, lado), s = lado === 'atras' || lado === 'der' ? -1 : 1, d = Math.min(c + s * s0, c + s * s1);
+        return elemSVG('rect', { class: clase, ...(aLoAncho(lado) ? { x: a, y: d, width: b - a, height: Math.abs(s1 - s0) } : { x: d, y: a, width: Math.abs(s1 - s0), height: b - a }) });
+      };
+      g.push(elemSVG('rect', { class: z.cerrada ? 'anexo' : 'anexo abierto', x: z.xa, y: z.ya, width: z.xb - z.xa, height: z.yb - z.ya }));
+      if (z.cerrada) {
+        const gr = TIPOS[z.tipo][1];
+        for (const t of tramos(zs, i)) if (!t.contra) g.push(caja('nueva', t.lado, t.a, t.b, 0, gr));
+        for (const lado of Object.keys(LADOS)) for (const h of huecosDe(zs, i, lado)) g.push(caja('contorno-lleno', lado, h.a, h.b, -0.03, gr + 0.03), caja(h.puerta ? 'puerta-nueva' : 'vidrio-lleno', lado, h.a, h.b, 0, gr), ...(h.puerta ? [] : [caja('contorno-lleno', lado, h.a, h.b, gr / 2 - 0.02, gr / 2 + 0.02)]));
+      }
+      const cx = (z.xa + z.xb) / 2, cy = (z.ya + z.yb) / 2, clase = z === elegido ? 'medida elegida' : 'medida';
+      const caben = Math.max(4, Math.floor((z.xb - z.xa) / (0.58 * plano.getAttribute('font-size'))));
+      encima.push(elemSVG('text', { class: clase, x: cx, y: cy - 0.1 }, z.nombre.length > caben ? z.nombre.slice(0, caben - 1) + '…' : z.nombre), elemSVG('text', { class: clase, x: cx, y: cy, dy: '1em' }, `${textoMedida(z.xb - z.xa)} x ${textoMedida(z.yb - z.ya)}`));
+      if (z === elegido) {
+        g.push(elemSVG('rect', { class: 'elegida', x: z.xa, y: z.ya, width: z.xb - z.xa, height: z.yb - z.ya }));
+        for (const lado of Object.keys(LADOS)) { const [a, b] = rango(z, lado), [x, y] = enLado(z, lado, (a + b) / 2); g.push(elemSVG('circle', { class: 'punta', r: 0.2, cx: x, cy: y })); }
+      }
+    });
+    for (const h of pasos(zs)) { // puertas hacia la casa, sobre la pared de hoy
+      const m = h.lado === 'atras' ? { x: h.a, y: FONDO_CASA - GRUESO, width: h.b - h.a, height: GRUESO } : { x: h.lado === 'der' ? LARGO - GRUESO : 0, y: h.a, width: GRUESO, height: h.b - h.a };
+      encima.push(elemSVG('rect', { class: 'puerta-nueva', ...m }));
+    }
   }
 
   // Arrastrar en el plano: la pared se corre, las puntas la alargan y las puertas se deslizan
   const punto = e => { const m = plano.getScreenCTM(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return { x: p.x, y: p.y, px: 1 / m.a }; };
   const distancia = (w, p) => { const { c, l0, l1 } = eje(w), [l, t] = enX(w) ? [p.x, p.y] : [p.y, p.x]; return Math.hypot(t - c, Math.max(l0 - l, 0, l - l1)); };
   let gesto = null;
+  // Ampliación: los puntos estiran un borde, las puertas y ventanas se deslizan y el centro la mueve entera
+  function tocarAnexo(e, p) {
+    const z = anexoSel(), BORDE = { frente: 'ya', atras: 'yb', izq: 'xa', der: 'xb' };
+    let que = null;
+    if (z) {
+      const d = Object.keys(LADOS).map(lado => { const [a, b] = rango(z, lado), [x, y] = enLado(z, lado, (a + b) / 2); return [Math.hypot(p.x - x, p.y - y), BORDE[lado]]; }).sort((a, b) => a[0] - b[0])[0];
+      const h = z.huecos.findIndex(o => { const [l0] = rango(z, o.lado), [l, t] = aLoAncho(o.lado) ? [p.x, p.y] : [p.y, p.x]; return l > l0 + o.a && l < l0 + o.b && Math.abs(t - fijo(z, o.lado)) < 16 * p.px; });
+      if (d[0] < 14 * p.px) que = d[1]; else if (h >= 0) que = h; else if (d[0] < 24 * p.px) que = d[1];
+    }
+    if (que === null) {
+      const tocada = anexos().find(o => p.x > o.xa && p.x < o.xb && p.y > o.ya && p.y < o.yb);
+      if (!tocada) return false;
+      que = 'todo';
+      if (tocada !== z) { sel = 'anexo:' + tocada.id; dibujar(); decir(); }
+    }
+    gesto = { id: e.pointerId, que, anexo: true, desde: [e.clientX, e.clientY], base: copiar(anexos()), movio: false };
+    plano.setPointerCapture(e.pointerId);
+    return true;
+  }
   plano.addEventListener('pointerdown', e => {
     if (gesto || e.button) return;
-    const p = punto(e), ws = paredes(), actual = ws.find(w => w.id === sel);
+    const p = punto(e);
+    if (tocarAnexo(e, p)) return;
+    const ws = paredes(), actual = ws.find(w => w.id === sel);
     let que = null;
     if (actual) {
       const { c, l0, l1 } = eje(actual), l = enX(actual) ? p.x : p.y, t = enX(actual) ? p.y : p.x;
@@ -165,9 +242,15 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     if (e.pointerId !== gesto?.id) return;
     // En píxeles desde donde empezó: si el plano cambia de tamaño al elegir la pared, un toque no la mueve
     const { px } = punto(e), dx = (e.clientX - gesto.desde[0]) * px, dy = (e.clientY - gesto.desde[1]) * px;
-    const w = gesto.base.find(o => o.id === sel), x = enX(w), [dl, dt] = x ? [dx, dy] : [dy, dx];
-    if (!gesto.movio && Math.hypot(dl, dt) < 7 * px) return;
+    if (!gesto.movio && Math.hypot(dx, dy) < 7 * px) return;
     gesto.movio = true;
+    if (gesto.anexo) {
+      const lista = arrastrarAnexo(gesto.base, sel.slice(6), gesto.que, dx, dy), mal = problemaAnexos(lista, paredes(), deAfuera());
+      if (mal) { avisar(mal); return; }
+      borradorA = lista; avisar(''); dibujar();
+      return;
+    }
+    const [dl, dt] = enX(gesto.base.find(o => o.id === sel)) ? [dx, dy] : [dy, dx];
     const lista = arrastrar(gesto.base, sel, gesto.que, dl, dt);
     const mal = problema(lista);
     if (mal) { avisar(mal); return; }
@@ -175,15 +258,17 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
   });
   const soltar = e => {
     if (e.pointerId !== gesto?.id) return;
-    const lista = borrador, seguir = e.type === 'pointerup' && lista && JSON.stringify(lista) !== JSON.stringify(gesto.base);
-    gesto = null; borrador = null;
-    if (seguir) { if (ponerParedes(lista, 'Pared cambiada.')) return; }
+    const lista = borrador ?? borradorA, deAnexo = gesto.anexo, seguir = e.type === 'pointerup' && lista && JSON.stringify(lista) !== JSON.stringify(gesto.base);
+    gesto = borrador = borradorA = null;
+    if (seguir && (deAnexo ? ponerAnexos(lista, 'Ampliación cambiada.') : ponerParedes(lista, 'Pared cambiada.'))) return;
     dibujar();
   };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) plano.addEventListener(ev, soltar);
 
   // ---- Panel de la pared elegida ----
   function decir() {
+    const z = anexoSel();
+    if (z) { avisar(`${z.nombre}: ${textoMedida(z.xb - z.xa)} por ${textoMedida(z.yb - z.ya)} m. Arrástrala para moverla, o usa los puntos para estirarla.`); return; }
     const w = paredes().find(o => o.id === sel); if (!w) return;
     const { l0, l1 } = eje(w);
     avisar(`${w.nombre}: ${textoMedida(l1 - l0)} m de largo${w.estimada ? ', medida estimada' : ''}. Arrástrala para moverla, o usa los puntos para alargarla.`);
@@ -200,13 +285,82 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
   let armado = '', campos = [];
   function dibujarPanel() {
     const ws = paredes(), lista = $('pl-pared'), fuera = sel?.startsWith('fuera:') ? deHoy(sel.slice(6)) : null;
-    if (sel && (fuera ? ws.some(w => w.id === fuera.id) : !elegida())) sel = null;
+    if (sel && (fuera ? ws.some(w => w.id === fuera.id) : !elegida() && !anexoSel())) sel = null;
     lista.replaceChildren(new Option('Toca una pared o elígela aquí', ''), ...ws.map(w => new Option(w.nombre + estadoDe(w), w.id)),
-      ...HOY.filter(h => !ws.some(w => w.id === h.id)).map(h => new Option(`${h.nombre} (tumbada)`, 'fuera:' + h.id)));
+      ...HOY.filter(h => !ws.some(w => w.id === h.id)).map(h => new Option(`${h.nombre} (tumbada)`, 'fuera:' + h.id)), ...anexos().map(z => new Option(`${z.nombre} (ampliación)`, 'anexo:' + z.id)));
     lista.value = sel ?? '';
-    const w = elegida(), clave = w ? `${sel} ${enX(w)} ${w.huecos.map(h => h.puerta ? 'p' : h.abajo > 0 ? 'a' : 'o').join('')}` : String(sel);
-    if (clave !== armado) { armado = clave; armarPanel(w, sel && fuera); }
+    const w = elegida(), z = anexoSel(), clave = z ? `${sel} ${z.cerrada} ${z.huecos.map(h => h.puerta ? 'p' : 'v').join('')}` : w ? `${sel} ${enX(w)} ${w.huecos.map(h => h.puerta ? 'p' : h.abajo > 0 ? 'a' : 'o').join('')}` : String(sel);
+    if (clave !== armado) { armado = clave; if (z) armarAnexo(z); else armarPanel(w, sel && fuera); }
     for (const f of campos) f();
+  }
+  const campoMedida = (id, texto, valor, alCambiar, conSigno) => {
+    const i = elem('input', { id, type: 'text', inputMode: conSigno ? 'text' : 'decimal', autocomplete: 'off' }); // el teclado de números del iPhone no trae el signo menos
+    campos.push(() => poner(i, textoMedida(valor())));
+    i.addEventListener('change', () => { const t = i.value.trim(), menos = conSigno && /^[-−]/.test(t), n = numero(menos ? t.slice(1) : t); if (n === null) malo(i, 'Escribe la medida en metros, por ejemplo 2.45.'); else alCambiar(r2(menos ? -n : n)); });
+    return elem('label', {}, texto, i);
+  };
+  const eleccion = (id, texto, opciones, valor, alCambiar) => {
+    const s = elem('select', { id }, ...opciones.map(([v, t]) => new Option(t, v)));
+    campos.push(() => { s.value = valor(); });
+    s.addEventListener('change', () => { if (!alCambiar(s.value)) s.value = valor(); });
+    return elem('label', {}, texto, s);
+  };
+  function armarAnexo(z0) {
+    campos = [];
+    const z = anexoSel, con = (f, mensaje) => ponerAnexos(anexos().map(o => { if (o !== z()) return o; const c = copiar(o); return f(c) ?? c; }), mensaje);
+    const toca = lado => tramos(anexos(), anexos().indexOf(z())).some(t => t.lado === lado && t.contra);
+    const lados = Object.entries(LADOS);
+    // Al cambiar una medida se queda fijo el lado que topa con la casa
+    const largo = (a, b, lado) => n => con(o => { if (toca(lado)) o[a] = r2(o[b] - n); else o[b] = r2(o[a] + n); return acomodar(o); }, 'Medida cambiada.');
+    const mover = (a, b) => n => con(o => { o[b] = r2(n + o[b] - o[a]); o[a] = n; }, 'Ampliación movida.');
+    const nombre = elem('input', { id: 'pl-an', type: 'text', maxLength: 30, autocomplete: 'off' });
+    campos.push(() => { nombre.value = z().nombre; });
+    nombre.addEventListener('change', () => { const n = nombre.value.trim(); if (n) con(o => { o.nombre = n; }, 'Nombre cambiado.'); else { nombre.value = z().nombre; avisar('El nombre no puede quedar vacío; sigue el de antes.'); } });
+    const resumen = elem('p'), avisos = elem('ul', { className: 'pl-avisos' });
+    campos.push(() => {
+      const o = z(), i = anexos().indexOf(o);
+      resumen.textContent = `${textoMedida((o.xb - o.xa) * (o.yb - o.ya))} m² por fuera. El techo va de ${textoMedida(o.alto)} m en el lado bajo a ${textoMedida(altoMayor(o))} m en el lado alto.${pisoDe(o) < 0 ? ` Piso ${textoMedida(-pisoDe(o))} m más bajo que la casa.` : ''}`;
+      avisos.replaceChildren(...avisosAnexo(anexos(), i, deAfuera()).map(t => elem('li', { textContent: t })));
+    });
+    const piezas = [resumen, avisos, elem('label', {}, 'Nombre', nombre),
+      eleccion('pl-ac', 'Tipo', [['si', 'Cerrada (cuarto, baño)'], ['no', 'Abierta (terraza, garaje)']], () => z().cerrada ? 'si' : 'no', v => con(o => {
+        o.cerrada = v === 'si';
+        if (!o.cerrada) o.huecos = o.huecos.filter(h => pasos([{ ...o, huecos: [h] }]).length); // solo quedan las puertas hacia la casa
+      }, v === 'si' ? 'Ahora lleva paredes.' : 'Ahora es abierta: se quitaron sus paredes y ventanas.')),
+      elem('div', { className: 'pl-campos' },
+        campoMedida('pl-aw', 'Ancho', () => z().xb - z().xa, largo('xa', 'xb', 'der')), campoMedida('pl-af', 'Fondo', () => z().yb - z().ya, largo('ya', 'yb', 'atras')),
+        campoMedida('pl-ah', 'Alto en lo bajo', () => z().alto, n => con(o => { o.alto = n; }, 'Alto cambiado.'))),
+      elem('div', { className: 'pl-campos dos-campos' },
+        campoMedida('pl-ax', 'Desde la esquina izquierda (con signo menos, más a la izquierda)', () => z().xa, mover('xa', 'xb'), true), campoMedida('pl-ay', 'Desde el frente (con signo menos, hacia la calle)', () => z().ya, mover('ya', 'yb'), true)),
+      eleccion('pl-ad', 'El techo bota el agua hacia', lados, () => z().cae, v => con(o => { o.cae = v; }, 'Caída del techo cambiada.')),
+      ...(z0.cerrada ? [eleccion('pl-at', 'Paredes', [['bloque6', TIPOS.bloque6[0]], ['bloque4', TIPOS.bloque4[0]]], () => z().tipo, v => con(o => { o.tipo = v; }, 'Material cambiado.'))] : [])];
+    let np = 0, nv = 0;
+    z0.huecos.forEach((h, i) => {
+      const que = h.puerta ? `Puerta ${++np}` : `Ventana ${++nv}`, hueco = () => z().huecos[i], cambiarHueco = (f, m) => con(o => { f(o.huecos[i]); }, `${que}: ${m}`);
+      piezas.push(elem('fieldset', {}, elem('legend', { textContent: que }), eleccion(`pl-a${i}l`, 'Lado', lados, () => hueco().lado, v => cambiarHueco(o => { o.lado = v; }, 'cambió de lado.')),
+        elem('div', { className: 'pl-campos' },
+          campoMedida(`pl-a${i}a`, 'Empieza en', () => hueco().a, v => cambiarHueco(o => { o.b = r2(v + o.b - o.a); o.a = v; }, 'cambió de sitio.')),
+          campoMedida(`pl-a${i}w`, 'Ancho', () => hueco().b - hueco().a, v => cambiarHueco(o => { o.b = r2(o.a + v); }, 'ancho cambiado.')),
+          ...(h.puerta ? [] : [campoMedida(`pl-a${i}h`, 'Alto', () => hueco().arriba - hueco().abajo, v => cambiarHueco(o => { o.arriba = r2(o.abajo + v); }, 'alto cambiado.')),
+            campoMedida(`pl-a${i}y`, 'Desde el piso', () => hueco().abajo, v => cambiarHueco(o => { o.arriba = r2(v + o.arriba - o.abajo); o.abajo = v; }, 'altura cambiada.'))]),
+          boton(`pl-a${i}q`, 'Quitar', () => con(o => { o.huecos.splice(i, 1); }, `${que}: quitada.`), `Quitar ${que}`))));
+    });
+    // Busca el primer sitio donde cabe, empezando por el lado que más sirve
+    const agregarHueco = (puerta, orden) => {
+      if (z().huecos.length >= MAX.huecos) { avisar('Ya hay 20 puertas y ventanas en esta ampliación.'); return; }
+      const w = puerta ? 0.9 : 1;
+      for (const lado of orden) { const [l0, l1] = rango(z(), lado);
+        for (let a = 0.3; a + w <= l1 - l0 - 0.1; a = r2(a + 0.1)) {
+          const h = { lado, a, b: r2(a + w), abajo: puerta ? 0 : 1, arriba: puerta ? 2.10 : 2, puerta }, nueva = anexos().map(o => o === z() ? { ...o, huecos: [...o.huecos, h] } : o);
+          if (!problemaAnexos(nueva, paredes(), deAfuera())) { const n = z().huecos.length; ponerAnexos(nueva, `${puerta ? 'Puerta' : 'Ventana'} agregada. Lado: ${LADOS[lado]}.`); $(`pl-a${n}l`)?.focus(); return; }
+        } }
+      avisar(`No hay espacio para otra ${puerta ? 'puerta' : 'ventana'}.`);
+    };
+    const orden = casa => Object.keys(LADOS).sort((p, q) => casa * (toca(q) - toca(p)));
+    piezas.push(elem('div', { className: 'pl-fila' }, boton('pl-ap', 'Agregar puerta', () => agregarHueco(true, orden(1))),
+      ...(z0.cerrada ? [boton('pl-av', 'Agregar ventana', () => agregarHueco(false, orden(-1)))] : []),
+      boton('pl-aq', 'Quitar ampliación', () => ponerAnexos(anexos().filter(o => o !== z()), `${z().nombre}: quitada. Con Deshacer la recuperas.`))));
+    $('pl-detalle').replaceChildren(...piezas);
   }
   function armarPanel(w, fuera) {
     const panel = $('pl-detalle'); campos = [];
@@ -217,14 +371,9 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
       }));
       return;
     }
-    if (!w) { panel.replaceChildren(elem('p', { textContent: 'Gris: pared de hoy. Verde con borde: lo que se construye. Rojo a rayas: lo que se tumba. El signo ≈ marca una medida estimada: confírmala con cinta antes de comprar.' })); return; }
+    if (!w) { panel.replaceChildren(elem('p', { textContent: 'Gris: pared de hoy. Verde con borde: lo que se construye. Rojo a rayas: lo que se tumba. Celeste con raya: ventana. Café claro: puerta. Raya café: límite del terreno. El signo ≈ marca una medida estimada: confírmala con cinta antes de comprar.' })); return; }
     const x = enX(w), piezas = [];
-    const campo = (id, texto, valor, alCambiar) => {
-      const i = elem('input', { id, type: 'text', inputMode: 'decimal', autocomplete: 'off' });
-      campos.push(() => poner(i, textoMedida(valor(elegida()))));
-      i.addEventListener('change', () => { const n = numero(i.value); if (n === null) malo(i, 'Escribe la medida en metros, por ejemplo 2.45.'); else alCambiar(r2(n)); });
-      return elem('label', {}, texto, i);
-    };
+    const campo = (id, texto, valor, alCambiar) => campoMedida(id, texto, () => valor(elegida()), alCambiar);
     const punta = (id, texto, k) => campo(id, texto, o => eje(o)[k], n => ponerParedes(conElegida(o => conEje(o, { ...eje(o), [k]: n })), 'Pared cambiada.'));
     piezas.push(elem('div', { className: 'pl-campos' },
       campo('pl-c', x ? 'Desde el frente' : 'Desde la izquierda', o => eje(o).c, n => ponerParedes(correr(paredes(), sel, n), 'Pared movida.')),
@@ -261,18 +410,33 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
       })));
     panel.replaceChildren(...piezas);
   }
-  $('pl-pared').addEventListener('change', e => { sel = e.target.value || null; dibujar(); if (elegida()) decir(); else avisar(''); });
+  $('pl-pared').addEventListener('change', e => { sel = e.target.value || null; dibujar(); if (elegida() || anexoSel()) decir(); else avisar(''); });
   $('pl-agregar').addEventListener('click', () => {
     const usados = paredes().map(w => Number(/^n(\d+)$/.exec(w.id)?.[1] ?? 0)), n = Math.max(0, ...usados) + 1;
-    if (paredes().length >= 100) { avisar('Ya hay 100 paredes.'); return; }
+    if (paredes().length >= MAX.paredes) { avisar('Ya hay 100 paredes.'); return; }
     const antes = sel, id = 'n' + n, nueva = y => [...paredes(), { id, nombre: `Pared nueva ${n}`, xa: 4.00, ya: y, xb: 6.00, yb: y, huecos: [], estimada: false }];
     const y = [3, 2.5, 3.5, 2, 4, 1.5, 4.5, 1, 5, 5.5, 6].find(q => !problema(nueva(q))) ?? 3; // el primer sitio libre en la sala
     sel = id;
     if (!ponerParedes(nueva(y), 'Pared nueva de 2.00 m en la sala. Arrástrala a su sitio y estírala por los puntos.')) sel = antes;
   });
+  // Cuarto de partida: pegado atrás a la derecha de la terraza; si no cabe, otros sitios libres
+  $('pl-ampliar').addEventListener('click', () => {
+    let n = 1; while (anexos().some(z => z.id === 'a' + n)) n++;
+    const antes = sel, id = 'a' + n;
+    if (anexos().length >= MAX.anexos) { avisar('Ya hay 20 ampliaciones.'); return; }
+    const nueva = (xa, ya, xb, yb, cae, huecos) => [...anexos(), { id, nombre: `Anexo ${n}`, cerrada: true, tipo: 'bloque6', xa, ya, xb, yb, alto: 2.5, cae, huecos }];
+    const p = (lado, a) => ({ lado, a, b: r2(a + 0.9), abajo: 0, arriba: 2.10, puerta: true }), v = (lado, a) => ({ lado, a, b: r2(a + 1), abajo: 1, arriba: 2, puerta: false });
+    const atras = r2(FONDO_CASA), pegado = Array.from({ length: 28 }, (_, k) => p('frente', r2(0.3 + k * 0.1)));
+    const pegados = [...pegado.map(h => nueva(5.56, atras, 9.56, 16.4, 'atras', [h, v('atras', 0.5)])), nueva(5.56, atras, 9.56, 16.4, 'atras', [p('der', 1), v('atras', 0.5)])];
+    const sueltos = [5, 9, 13, 17, 21].flatMap(d => [[5.56, 12.9 + d], [0, 12.9 + d]].map(([x, y]) => nueva(x, r2(y), r2(x + 4), r2(y + 3.5), 'atras', [p('frente', 0.5), v('atras', 0.5)])));
+    const libre = [...pegados, ...sueltos].find(l => !problemaAnexos(l, paredes(), deAfuera()));
+    if (!libre) { avisar('No encontré un sitio libre. Mueve o quita otra ampliación primero.'); return; }
+    sel = 'anexo:' + id;
+    if (!ponerAnexos(libre, 'Cuarto de 4.00 por 3.50 m: arrástralo, o estíralo por los puntos.')) sel = antes;
+  });
   $('pl-deshacer').addEventListener('click', () => {
     if (!historia.length) return;
-    gesto = borrador = null;
+    gesto = borrador = borradorA = null;
     datos = JSON.parse(historia.pop());
     const bien = guardar(); aplicarTodo(); dibujar();
     avisar('Último cambio deshecho.' + (bien ? '' : FALLO));
@@ -310,7 +474,7 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
       for (const grupo of new Set(p.renglones.map(q => q.grupo))) {
         tabla.append(elem('tbody', {}, elem('tr', {}, elem('th', { colSpan: 3, scope: 'rowgroup', className: 'pl-grupo', textContent: grupo })), ...p.renglones.filter(q => q.grupo === grupo).map(filaDe)));
       }
-      if (!p.renglones.length) tabla.append(elem('tbody', {}, elem('tr', {}, elem('td', { colSpan: 3, textContent: 'Todavía no hay cambios en las paredes. Haz uno en el plano y aquí sale la lista.' }))));
+      if (!p.renglones.length) tabla.append(elem('tbody', {}, elem('tr', {}, elem('td', { colSpan: 3, textContent: 'Todavía no hay cambios. Haz uno en el plano y aquí sale la lista.' }))));
     }
     for (const q of p.renglones) {
       const f = filas.get(q.id);
@@ -321,7 +485,8 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     const notas = [AVISO_INGENIERO];
     if (p.d.tumbada) notas.unshift('Se tumba pared: antes de la obra, que un ingeniero revise si sostiene el techo.');
     if (p.d.puertas && p.d.puertasQuitadas) notas.push(`De las de hoy quedan libres ${cuantas(p.d.puertasQuitadas, 'puerta')}: si sirven, compra menos.`);
-    if (activa()?.ventanas.length) notas.push('Los cambios de ventanas no están en esta lista.');
+    if (p.d.ampliado) notas.push('Revisa con el ingeniero el precio de las bases, columnas y vigas: suele ser una parte grande del costo.', 'No incluye relleno ni nivelar el terreno.');
+    if (activa()?.ventanas.length) notas.push('Los cambios de las ventanas de hoy no están en esta lista.');
     notas.push('Tampoco incluye electricidad, plomería ni ITBMS. Pide las cantidades finales a tu albañil.');
     $('pl-notas').replaceChildren(...notas.map(t => elem('li', { textContent: t })));
     $('pl-compartir').disabled = $('pl-csv').disabled = !p.renglones.length;
@@ -332,7 +497,7 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
   const archivo = t => t.normalize('NFD').replace(/[^\w ]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'propuesta';
-  const actual = () => presupuesto(paredes(), datos.precios, rend());
+  const actual = () => presupuesto(paredes(), datos.precios, rend(), anexos());
   $('pl-compartir').addEventListener('click', async () => {
     const text = comoTexto(nombreActivo(), actual());
     try {
@@ -344,12 +509,12 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
 
   // ---- Propuestas ----
   function dibujarPropuestas() {
-    const fila = (nombre, id, lista) => {
-      const p = presupuesto(lista, datos.precios, rend()), nueva = Object.values(p.d.nueva).reduce((a, b) => a + b, 0);
+    const fila = (nombre, id, lista, zs = []) => {
+      const p = presupuesto(lista, datos.precios, rend(), zs), nueva = Object.values(p.d.nueva).reduce((a, b) => a + b, 0);
       const b = boton('ir-' + (id || 'hoy'), nombre, () => elegir(id)); b.setAttribute('aria-pressed', String((datos.activa ?? '') === id));
-      return elem('tr', {}, elem('th', { scope: 'row' }, b), elem('td', {}, id ? `${nueva.toFixed(1)} m² nuevos` : '–', ...(id ? [elem('br'), `${p.d.tumbada.toFixed(1)} m² tumbados`] : [])), elem('td', { textContent: id ? textoTotal(p) : '–' }));
+      return elem('tr', {}, elem('th', { scope: 'row' }, b), elem('td', {}, id ? `Pared nueva: ${nueva.toFixed(1)} m²` : '–', ...(id ? [elem('br'), `Tumbada: ${p.d.tumbada.toFixed(1)} m²`] : []), ...(zs.length ? [elem('br'), `Ampliación: ${p.d.ampliado.toFixed(1)} m²`] : [])), elem('td', { textContent: id ? textoTotal(p) : '–' }));
     };
-    $('pl-lista').replaceChildren(fila('Casa de hoy', '', HOY), ...datos.propuestas.map(p => fila(p.nombre, p.id, p.paredes)));
+    $('pl-lista').replaceChildren(fila('Casa de hoy', '', HOY), ...datos.propuestas.map(p => fila(p.nombre, p.id, p.paredes, p.anexos)));
     const a = activa();
     $('pl-nombre').value = a?.nombre ?? ''; $('pl-nombre').disabled = $('pl-borrar').disabled = !a;
   }
@@ -386,11 +551,11 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     try {
       if (f.size > 2e6) throw new Error('El archivo es demasiado grande.');
       let crudo; try { crudo = JSON.parse(await f.text()); } catch { throw new Error('El archivo no se puede leer.'); }
-      const r = leer(crudo), caben = r.propuestas.slice(0, 50 - datos.propuestas.length), sobran = r.descartadas + r.propuestas.length - caben.length;
+      const r = leer(crudo), caben = r.propuestas.slice(0, MAX.propuestas - datos.propuestas.length), sobran = r.descartadas + r.propuestas.length - caben.length;
       cambiar(() => {
         for (const p of caben) datos.propuestas.push({ ...p, id: nuevoId(), nombre: nombreLibre(p.nombre.slice(0, 36)) }); // nunca reemplaza una de aquí
         datos.precios = { ...r.precios, ...datos.precios }; datos.rendimientos = { ...r.rendimientos, ...datos.rendimientos };
-      }, `Se trajeron ${cuantas(caben.length, 'propuesta')}${sobran ? ` y ${sobran} no se pudieron traer` : ''}. Tus precios se mantienen.`);
+      }, `${caben.length === 1 ? 'Se trajo' : 'Se trajeron'} ${cuantas(caben.length, 'propuesta')}${sobran ? ` y ${sobran === 1 ? 'una no se pudo' : `${sobran} no se pudieron`} traer` : ''}. Tus precios se mantienen.`);
     } catch (err) { avisar(err.message); }
   });
 
@@ -400,12 +565,13 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     for (const b of dialogo.querySelectorAll('[data-pestana]')) b.setAttribute('aria-pressed', String(b.dataset.pestana === p));
     for (const s of dialogo.querySelectorAll('[data-hoja]')) s.hidden = s.dataset.hoja !== p;
   }
-  for (const b of dialogo.querySelectorAll('[data-pestana]')) b.addEventListener('click', () => { irAPestana(b.dataset.pestana); avisar(''); });
-  $('b-planificar').addEventListener('click', () => { irAPestana(pestana); dibujar(); dialogo.showModal(); });
+  for (const b of dialogo.querySelectorAll('[data-pestana]')) b.addEventListener('click', () => { irAPestana(b.dataset.pestana); dibujar(); avisar(''); });
+  addEventListener('resize', () => { if (dialogo.open && !gesto) dibujarPlano(); });
+  $('b-planificar').addEventListener('click', () => { irAPestana(pestana); dialogo.showModal(); dibujar(); });
   $('pl-ver').addEventListener('click', () => dialogo.close());
-  dialogo.addEventListener('close', () => { gesto = borrador = null; ver(nombreActivo()); });
+  dialogo.addEventListener('close', () => { gesto = borrador = borradorA = null; ver(nombreActivo()); });
   // Otra pestaña del navegador guardó cambios: se toman esos, para no pisarlos
-  addEventListener('storage', e => { if (e.key !== CLAVE && e.key !== null) return; gesto = borrador = null; historia.length = 0; cargar(); aplicarTodo(); dibujar(); });
+  addEventListener('storage', e => { if (e.key !== CLAVE && e.key !== null) return; gesto = borrador = borradorA = null; historia.length = 0; cargar(); aplicarTodo(); dibujar(); });
 
   cargar(); aplicarTodo(); dibujar();
   return {
@@ -415,7 +581,7 @@ export function crearPlanificador({ ventanas, aberturas, aplicar, ver }) {
     guardarVentanas() {
       const cambios = ventanas.leer(), nueva = !activa() && cambios.length > 0;
       if (!activa() && !nueva) return '';
-      if (nueva && datos.propuestas.length >= 50) { ventanas.poner([]); return ' No se cambió: ya hay 50 propuestas. Borra una en Planificar.'; }
+      if (nueva && datos.propuestas.length >= MAX.propuestas) { ventanas.poner([]); return ' No se cambió: ya hay 50 propuestas. Borra una en Planificar.'; }
       recordar();
       editable().ventanas = cambios;
       const bien = guardar(); dibujar();
