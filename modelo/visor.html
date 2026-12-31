@@ -38,7 +38,7 @@
     <details class="hoja" name="hoja">
       <summary>Acabados<svg class="ic" aria-hidden="true"><use href="#i-flecha"/></svg></summary>
       <div class="hoja-cuerpo">
-        <label>Piso de adentro <select id="s-piso"></select></label>
+        <label>Piso de toda la casa <select id="s-piso"></select></label>
         <label>Meseta de la cocina <select id="s-meseta"></select></label>
       </div>
     </details>
@@ -88,15 +88,17 @@
   </nav>
   <p id="pl-aviso" class="estado" role="status" aria-live="polite"></p>
   <section data-hoja="plano" class="pl-hoja pl-dos" aria-label="Plano">
-    <svg id="pl-plano" viewBox="-0.35 -0.6 10.26 14.25" role="img" aria-label="Plano de la casa visto desde arriba. Las mismas paredes se eligen y se cambian con los campos."></svg>
+    <svg id="pl-plano" viewBox="-0.35 -0.6 10.26 14.25" role="img" aria-label="Plano de la casa visto desde arriba. Las mismas paredes, muebles y cuartos se eligen y se cambian con los campos."></svg>
     <div class="pl-panel">
       <div class="pl-fila">
         <button type="button" id="pl-agregar">Agregar pared</button>
         <button type="button" id="pl-ampliar">Ampliar</button>
         <button type="button" id="pl-techo">Techo</button>
+        <button type="button" id="pl-muebles">Muebles</button>
+        <button type="button" id="pl-acabados">Acabados</button>
         <button type="button" id="pl-deshacer">Deshacer</button>
       </div>
-      <label>Pared, ampliación o techo <select id="pl-pared"></select></label>
+      <label>Qué quieres cambiar <select id="pl-pared"></select></label>
       <div id="pl-detalle"></div>
       <p class="pl-costo">Costo: <strong id="pl-total"></strong></p>
     </div>

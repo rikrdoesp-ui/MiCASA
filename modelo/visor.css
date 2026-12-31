@@ -119,6 +119,12 @@ line.hueco { stroke: #e3ab7d; stroke-width: 0.15; }
 .anexo.abierto { stroke: #1f8a4c; stroke-width: 0.1; stroke-dasharray: 0.3 0.15; }
 .contorno-lleno { fill: #20262b; }
 .puerta-nueva { fill: #e3ab7d; stroke: #20262b; stroke-width: 0.03; }
+.mueble { fill: #d9d3c5; stroke: #8b8576; stroke-width: 0.02; }
+.mueble.espalda { stroke-width: 0.07; }
+.mueble.vivo { fill: #cfe0ec; stroke: #2f5d7c; stroke-width: 0.035; }
+.mueble.vivo.espalda { stroke-width: 0.09; }
+.mueble.escogido { fill: #ffd9a8; stroke: #b86200; stroke-width: 0.06; }
+.espacio { fill: #ffd9a8; }
 .raya { stroke: #20262b; stroke-width: 0.04; }
 .vidrio-lleno { fill: #6fb3dd; }
 .pl-avisos { margin: 0; padding-left: 20px; font-size: 0.9375rem; }

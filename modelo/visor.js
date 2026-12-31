@@ -1,8 +1,9 @@
 // Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, levantarTabiques, levantarAnexos, ponerLamina, cuartosNuevos, cabe, luces, CUARTOS } from './frente.js';
+import { escena, techo, VISTAS, paredes, levantar, levantarTabiques, levantarAnexos, ponerLamina, ponerMuebles, ponerAcabados, cuartosNuevos, cabe, luces, CUARTOS } from './frente.js';
 import { crearPlanificador } from './planificador.js';
+import { PISOS, MESETAS, MUEBLES_HOY, pisoParejo } from './interior.js';
 import { crearFoto } from './foto.js';
 import { cielo } from './materiales.js';
 
@@ -159,29 +160,12 @@ for (const b of document.querySelectorAll('button[data-vista]')) b.addEventListe
   avisar(`${NOMBRES[b.dataset.vista]}. ${AYUDA_LIBRE}`);
 });
 
-// Acabados para probar: color, aspereza (0 brillante, 1 mate) y brillo metálico
-const OPCIONES = {
-  piso: {
-    'Como está hoy': null, 'Porcelanato claro': [0xeeebe4, 0.2, 0], 'Porcelanato gris': [0x9a9893, 0.25, 0],
-    'Madera (vinil o laminado)': [0x9b6b43, 0.6, 0], 'Microcemento': [0xb7b2a8, 0.85, 0], 'Resina epóxica gris': [0x8d9296, 0.08, 0.1],
-  },
-  meseta: {
-    'Losa gris actual': [0xa7adb3, 0.5, 0], 'Granito negro': [0x2b2b2d, 0.15, 0], 'Cuarzo blanco': [0xf2f0ea, 0.15, 0],
-    'Madera': [0x8a5a35, 0.55, 0], 'Acero inoxidable': [0xc4c8cc, 0.3, 0.3],
-  },
-};
-for (const [parte, lista] of Object.entries(OPCIONES)) {
-  const sel = document.getElementById('s-' + parte);
-  for (const nombre of Object.keys(lista)) sel.add(new Option(nombre, nombre));
-  sel.addEventListener('change', () => {
-    if (parte === 'piso') pisoReal.visible = lista[sel.value] === null;
-    const [color, aspereza, metal] = lista[sel.value] ?? [0xd9d2c4, 0.45, 0];
-    Object.assign(ACABADOS[parte], { roughness: aspereza, metalness: metal });
-    ACABADOS[parte].color.setHex(color);
-    avisar(`${parte === 'piso' ? 'Piso' : 'Meseta de la cocina'}: ${sel.value}.`);
-    pintar();
-  });
-}
+// Acabados rápidos: el mismo piso en toda la casa y la meseta. Quedan en la propuesta; por cuarto se cambian en Planificar
+const sPiso = document.getElementById('s-piso'), sMeseta = document.getElementById('s-meseta');
+for (const [sel, opciones] of [[sPiso, PISOS], [sMeseta, MESETAS]]) for (const [k, [nombre]] of Object.entries(opciones)) sel.add(new Option(nombre, k));
+sPiso.add(new Option('Distinto en cada cuarto', '')); sPiso.lastChild.disabled = true;
+sPiso.addEventListener('change', () => avisar(planificador.ponerPiso(sPiso.value)));
+sMeseta.addEventListener('change', () => avisar(planificador.ponerMeseta(sMeseta.value)));
 
 // Ventanas: mover de a 10 cm, quitar y devolver. Izquierda y derecha son vistas desde afuera
 // shortcut: no se revisa si la ventana cae sobre una pared de adentro
@@ -259,7 +243,11 @@ const enPlanta = (p, x) => { p.nodo.updateWorldMatrix(true, false); p.nodo.local
 const aberturas = () => paredes.flatMap(p => [...p.ventanas.filter(v => !v.quitada).map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), false]), ...p.puertas.map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), true, !!v.paso])]);
 const planificador = crearPlanificador({
   ventanas: { leer: leerVentanas, poner: ponerVentanas }, aberturas,
-  aplicar: (ws, anexos, techoNuevo) => { ponerLamina(techoNuevo?.lamina); levantarTabiques(ws); levantarAnexos(anexos); pintar(); },
+  aplicar: (ws, anexos, techoNuevo, muebles, acabados) => {
+    ponerLamina(techoNuevo?.lamina); levantarTabiques(ws); levantarAnexos(anexos); ponerMuebles(muebles ?? MUEBLES_HOY, anexos); ponerAcabados(ws, acabados);
+    sPiso.value = pisoParejo(acabados); sMeseta.value = acabados?.meseta ?? 'hoy';
+    pintar();
+  },
   ver: (nombre, conTecho) => { irA('#interior'); ponerTecho(conTecho); avisar(`${nombre}, desde arriba y ${conTecho ? 'con' : 'sin'} techo. ${AYUDA_LIBRE}`); },
 });
 

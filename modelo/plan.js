@@ -3,6 +3,7 @@
 import { LARGO, FONDO_CASA, GRUESO, GRUESO_HOY, QUIEBRE_HOY, conTecho, quiebre, TIPOS, MAX, bajo, fondoEn, r2, enX, eje } from './casa.js';
 import { sumarAnexos, leerAnexos } from './ampliar.js';
 import { sumarTecho, leerTecho } from './techo.js';
+import { MUEBLES, sumarInterior, leerMuebles, leerAcabados } from './interior.js';
 export * from './casa.js';
 
 const P = (a, b, arriba = 2.10) => ({ a, b, abajo: 0, arriba, puerta: true });
@@ -106,6 +107,9 @@ export const RENDIMIENTOS = {
   tornillo: ['Tornillos por m² de pared de gypsum', 30],
   carriola: ['Separación entre carriolas del techo (m)', 1.2],
   tornillotecho: ['Tornillos por m² de techo', 6],
+  pega: ['m² de baldosa por saco de pegamento', 4],
+  lechada: ['Lechada para juntas (kg por m² de baldosa)', 0.5],
+  pisoviejo: ['Espesor del piso que se quita, con su mezcla (cm)', 3],
   losa: ['Espesor del piso de concreto (cm)', 10],
   escombro: ['Cuánto crece el escombro suelto (veces)', 1.3],
 };
@@ -146,10 +150,12 @@ export function diferencia(lista) {
   return d;
 }
 
+const CUBIERTAS = [['c-granito', 'granito'], ['c-cuarzo', 'cuarzo'], ['c-madera', 'madera'], ['c-acero', 'acero inoxidable']];
 // Renglones con cantidad para comprar o contratar. Precio en precios[id]; null si falta
-export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anexos = [], techo = null) {
-  const R = { ...rendimientosBase(), ...rend }, d = conTecho(techo, () => sumarTecho(sumarAnexos(diferencia(lista), anexos, R.carriola), techo, anexos, R.carriola)), { bloque4: b4, bloque6: b6, gypsum: g } = d.nueva;
+export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anexos = [], techo = null, muebles = null, acabados = null) {
+  const R = { ...rendimientosBase(), ...rend }, d = conTecho(techo, () => sumarInterior(sumarTecho(sumarAnexos(diferencia(lista), anexos, R.carriola), techo, anexos, R.carriola), lista, muebles, acabados)), { bloque4: b4, bloque6: b6, gypsum: g } = d.nueva;
   const caras = (b4 + b6) * 2 + d.caraVieja; // más la pared de la casa que queda dentro de una ampliación
+  const pegado = d.baldosa + d.porcelanato + d.azulejo, pintado = Math.max(0, caras + g * 2 - d.azulejoNuevo) + d.repintar;
   const mezcla = b4 * R.pega4 + b6 * R.pega6 + caras * R.repello / 100, extra = 1 + R.extra / 100;
   const arriba = (n, paso = 1) => r2(Math.ceil(n / paso - 1e-6) * paso);
   const m = (id, nombre, unidad, n, paso = 1) => ({ id, grupo: 'Materiales', nombre, unidad, cantidad: arriba(n * extra, paso) });
@@ -164,7 +170,7 @@ export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anex
     m('riel', 'Riel metálico para gypsum', 'unidades', g * R.riel),
     m('masilla', 'Masilla para gypsum', 'kg', g * R.masilla),
     m('tornillo', 'Tornillos para gypsum', 'unidades', g * R.tornillo),
-    m('pintura', 'Pintura', 'galones', (caras + g * 2) * R.manos / R.pintura),
+    m('pintura', 'Pintura', 'galones', pintado * R.manos / R.pintura),
     s('Materiales', 'puerta', 'Puerta con marco', 'unidades', d.puertas),
     s('Materiales', 'dintel', 'Dintel (viguita sobre puerta o ventana)', 'unidades', d.dinteles),
     s('Materiales', 'ventana', 'Ventana', 'unidades', d.ventanas),
@@ -176,24 +182,41 @@ export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anex
     m('tornillotecho', 'Tornillos para techo', 'unidades', d.techar * R.tornillotecho),
     m('canal', 'Canal o botaguas donde un techo topa con otra pared', 'm', d.canal, 0.1),
     m('concreto', 'Concreto para el piso', 'm³', d.piso * R.losa / 100, 0.1),
-    m('baldosa', 'Baldosa', 'm²', d.acabado, 0.1),
+    m('baldosa', 'Baldosa', 'm²', d.baldosa, 0.1),
+    m('porcelanato', 'Porcelanato para piso', 'm²', d.porcelanato, 0.1),
+    m('azulejo', 'Azulejo para pared', 'm²', d.azulejo, 0.1),
+    m('pegamento', 'Pegamento de baldosa', 'sacos', pegado / R.pega),
+    m('lechada', 'Lechada para juntas', 'kg', pegado * R.lechada),
+    m('vinil', 'Vinil tipo madera para piso', 'm²', d.vinil, 0.1),
+    m('microcemento', 'Microcemento para piso', 'm²', d.microcemento, 0.1),
+    m('epoxica', 'Resina epóxica para piso', 'm²', d.epoxica, 0.1),
+    s('Materiales', 'mesetabase', 'Base de meseta de cocina, hecha', 'm', d.meseta),
+    ...CUBIERTAS.map(([id, nombre]) => s('Materiales', id, `Cubierta de meseta: ${nombre}`, 'm²', id === d.cubiertaDe ? d.cubierta : 0)),
     m('cieloraso', 'Cielo raso', 'm²', d.acabado + d.cielo, 0.1),
     s('Estructura de la ampliación', 'estructura', 'Bases, columnas, vigas y acero, con el precio que dé el ingeniero', 'm²', d.ampliado),
+    ...Object.entries(MUEBLES).map(([k, { n }]) => s('Muebles y aparatos', 'mu-' + k, n, 'unidades', d.compras[k] ?? 0)),
     s('Mano de obra', 'mo-bloque', 'Pegar bloque', 'm²', b4 + b6),
     s('Mano de obra', 'mo-repello', 'Repellar', 'm²', caras),
     s('Mano de obra', 'mo-gypsum', 'Instalar gypsum', 'm²', g),
-    s('Mano de obra', 'mo-pintura', 'Pintar', 'm²', caras + g * 2),
+    s('Mano de obra', 'mo-pintura', 'Pintar', 'm²', pintado),
     s('Mano de obra', 'mo-puerta', 'Instalar puerta', 'unidades', d.puertas),
     s('Mano de obra', 'mo-ventana', 'Instalar ventana', 'unidades', d.ventanas),
     s('Mano de obra', 'mo-techo', 'Techar', 'm²', d.techar),
     s('Mano de obra', 'mo-piso', 'Vaciar el piso', 'm²', d.piso),
-    s('Mano de obra', 'mo-baldosa', 'Pegar baldosa', 'm²', d.acabado),
+    s('Mano de obra', 'mo-baldosa', 'Pegar baldosa, porcelanato o azulejo', 'm²', pegado),
+    s('Mano de obra', 'mo-vinil', 'Instalar vinil', 'm²', d.vinil),
+    s('Mano de obra', 'mo-microcemento', 'Aplicar microcemento', 'm²', d.microcemento),
+    s('Mano de obra', 'mo-epoxica', 'Aplicar resina epóxica', 'm²', d.epoxica),
+    s('Mano de obra', 'mo-agua', 'Instalar o mudar aparato con agua y desagüe', 'unidades', d.aparatos),
     s('Mano de obra', 'mo-cielo', 'Instalar cielo raso', 'm²', d.acabado + d.cielo),
     s('Demolición', 'destechar', 'Quitar el techo de hoy', 'm²', d.destechar),
     s('Demolición', 'cielo-viejo', 'Quitar el cielo raso de atrás', 'm²', d.cielo),
     s('Demolición', 'alero', 'Recortar el alero de hoy', 'm', d.alero),
+    s('Demolición', 'piso-viejo', 'Quitar el piso de hoy', 'm²', d.pisoViejo),
+    s('Demolición', 'quitar-meseta', 'Quitar meseta de cocina', 'm', d.quitarMeseta),
+    s('Demolición', 'quitar-aparato', 'Quitar inodoro, lavamanos, ducha o fregadero', 'unidades', d.quitarAparatos),
     s('Demolición', 'demoler', 'Tumbar pared', 'm²', d.tumbada),
-    s('Demolición', 'escombro', 'Botar escombro', 'm³', d.volumen * R.escombro),
+    s('Demolición', 'escombro', 'Botar escombro', 'm³', (d.volumen + d.pisoViejo * R.pisoviejo / 100) * R.escombro),
     s('Demolición', 'parche', 'Parchar piso y cielo raso donde estaba la pared', 'm²', d.parche),
   ].filter(q => q.cantidad > 0).map(q => ({ ...q, unidad: q.cantidad === 1 && q.unidad.length > 2 ? { unidades: 'unidad', sacos: 'saco', galones: 'galón' }[q.unidad] : q.unidad, precio: precios[q.id] ?? null }));
   const conPrecio = renglones.filter(q => q.precio !== null);
@@ -228,13 +251,15 @@ const texto = (t, n) => typeof t === 'string' ? t.trim().slice(0, n) : '';
 const lector = (o, claves, a, b) => Object.fromEntries(claves.filter(k => o && Object.hasOwn(o, k) && num(o[k], a, b)).map(k => [k, o[k]]));
 const RENGLONES = ['bloque4', 'bloque6', 'cemento', 'arena', 'lamina', 'poste', 'riel', 'masilla', 'tornillo', 'pintura', 'puerta', 'dintel',
   'mo-bloque', 'mo-repello', 'mo-gypsum', 'mo-pintura', 'mo-puerta', 'demoler', 'escombro', 'parche',
-  'ventana', 'zinc', 'carriola', 'tornillotecho', 'canal', 'concreto', 'baldosa', 'cieloraso', 'estructura', 'mo-ventana', 'mo-techo', 'mo-piso', 'mo-baldosa', 'mo-cielo', 'alero', 'zinccolor', 'panel', 'cumbrera', 'destechar', 'cielo-viejo'];
-export const RENDIMIENTO_MIN = k => ['extra', 'pega4', 'pega6', 'repello', 'manos', 'arena', 'poste', 'riel', 'masilla', 'tornillo', 'tornillotecho', 'losa'].includes(k) ? 0 : k === 'carriola' ? 0.2 : 0.01;
+  'ventana', 'zinc', 'carriola', 'tornillotecho', 'canal', 'concreto', 'baldosa', 'cieloraso', 'estructura', 'mo-ventana', 'mo-techo', 'mo-piso', 'mo-baldosa', 'mo-cielo', 'alero', 'zinccolor', 'panel', 'cumbrera', 'destechar', 'cielo-viejo',
+  'porcelanato', 'azulejo', 'pegamento', 'lechada', 'vinil', 'microcemento', 'epoxica', 'mesetabase', ...CUBIERTAS.map(q => q[0]), 'mo-vinil', 'mo-microcemento', 'mo-epoxica', 'mo-agua', 'piso-viejo', 'quitar-meseta', 'quitar-aparato'];
+const clavesPrecio = () => [...RENGLONES, ...Object.keys(MUEBLES).map(k => 'mu-' + k)];
+export const RENDIMIENTO_MIN = k => ['extra', 'pega4', 'pega6', 'repello', 'manos', 'arena', 'poste', 'riel', 'masilla', 'tornillo', 'tornillotecho', 'losa', 'lechada', 'pisoviejo'].includes(k) ? 0 : k === 'carriola' ? 0.2 : 0.01;
 export function leer(crudo) {
   if (crudo?.formato !== 'casa-padres-plan' || !Array.isArray(crudo.propuestas)) throw new Error('El archivo no es de este planificador.');
   const ids = new Set();
   let descartadas = 0;
-  const propuestas = crudo.propuestas.slice(0, MAX.propuestas).flatMap(p => { const techo = leerTecho(p?.techo); return conTecho(techo, () => {
+  const propuestas = crudo.propuestas.slice(0, MAX.propuestas).flatMap(p => { const techo = leerTecho(p?.techo), muebles = leerMuebles(p?.muebles), acabados = leerAcabados(p?.acabados); return conTecho(techo, () => {
     const id = texto(p?.id, 40), vistos = new Set();
     const paredes = Array.isArray(p?.paredes) ? p.paredes.slice(0, MAX.paredes).map(w => {
       if (!w || ![w.xa, w.ya, w.xb, w.yb].every(n => num(n, 0, 20)) || (w.xa === w.xb) === (w.ya === w.yb) || !Array.isArray(w.huecos) || typeof w.id !== 'string' || !/^[\w-]{1,40}$/.test(w.id) || vistos.has(w.id)) return null;
@@ -243,13 +268,13 @@ export function leer(crudo) {
       return huecos.includes(null) ? null : { id: w.id, nombre: texto(w.nombre, 60) || 'Pared', xa: w.xa, ya: w.ya, xb: w.xb, yb: w.yb, huecos, estimada: w.estimada === true, ...(typeof w.tipo === 'string' && Object.hasOwn(TIPOS, w.tipo) ? { tipo: w.tipo } : {}) };
     }) : [null];
     const anexos = paredes.includes(null) ? null : leerAnexos(p.anexos, paredes);
-    if (!id || ids.has(id) || !anexos || techo === undefined || problema(paredes)) { descartadas++; return []; }
+    if (!id || ids.has(id) || !anexos || techo === undefined || muebles === undefined || acabados === undefined || problema(paredes)) { descartadas++; return []; }
     ids.add(id);
     const ventanas = (Array.isArray(p.ventanas) ? p.ventanas.slice(0, 40) : []).filter(v => v && typeof v.nombre === 'string' && num(v.x, 0, 20) && num(v.y, 0, 3))
       .map(v => ({ nombre: v.nombre.slice(0, 60), x: v.x, y: v.y, quitada: v.quitada === true }));
-    return [{ id, nombre: texto(p.nombre, 40) || 'Propuesta', paredes, ventanas, anexos, techo }];
+    return [{ id, nombre: texto(p.nombre, 40) || 'Propuesta', paredes, ventanas, anexos, techo, muebles, acabados }];
   }); });
   const rend = lector(crudo.rendimientos, Object.keys(RENDIMIENTOS), 0, 10000);
   for (const k in rend) if (rend[k] < RENDIMIENTO_MIN(k)) delete rend[k];
-  return { formato: 'casa-padres-plan', activa: ids.has(crudo.activa) ? crudo.activa : null, propuestas, precios: lector(crudo.precios, RENGLONES, 0, 1e6), rendimientos: rend, descartadas };
+  return { formato: 'casa-padres-plan', activa: ids.has(crudo.activa) ? crudo.activa : null, propuestas, precios: lector(crudo.precios, clavesPrecio(), 0, 1e6), rendimientos: rend, descartadas };
 }

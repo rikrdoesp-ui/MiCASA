@@ -19,7 +19,7 @@ export const QUIEBRE_HOY = quiebre();
 export const fondoEn = x => x <= LARGO - ATRAS_RECTO ? FONDO_CASA - METIDO : FONDO_CASA;
 
 export const TIPOS = { bloque4: ['Bloque de 4" repellado', 0.13], bloque6: ['Bloque de 6" repellado', 0.18], gypsum: ['Gypsum', 0.12] };
-export const MAX = { propuestas: 50, paredes: 100, anexos: 20, huecos: 20 }; // lo usan la pantalla y el lector: si no coinciden, se descarta lo guardado
+export const MAX = { propuestas: 50, paredes: 100, anexos: 20, huecos: 20, muebles: 100 }; // lo usan la pantalla y el lector: si no coinciden, se descarta lo guardado
 export const r2 = n => Math.round(n * 100) / 100;
 // Una pared va a lo ancho (en x) o hacia atrás (en y): c es su posición fija; de l0 a l1, su largo
 export const enX = w => w.ya === w.yb;

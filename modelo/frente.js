@@ -5,7 +5,8 @@ import { ponerEntorno } from './entorno.js';
 import { bloqueVisto, pintura, repello, cemento, cesped, grava, madera, zinc, paredInterior, laminas, cielo as fondo } from './materiales.js';
 
 import { LARGO, FONDO_CASA, ALTO_CUMBRERA, ALTO_ATRAS, altoAtras, CUMBRERA, ATRAS_RECTO, METIDO, GRUESO, ALTO_PARED, ALTO_INT, quiebre, bajo, HOY, enX, eje, grueso } from './plan.js';
-import { TERRAZA, tramos, huecosDe, pasos, techoEn, pisoDe, suelos, cubiertaDe, sobrante, PORTAL, fijo, aLoAncho } from './ampliar.js';
+import { TERRAZA, tramos, huecosDe, pasos, techoEn, pisoDe, suelos, sueloEn, cubiertaDe, sobrante, PORTAL, fijo, aLoAncho } from './ampliar.js';
+import { ESPACIOS, ANEXOS, PISOS, PINTURAS, MESETAS, MUEBLES_HOY, repartir, pedazos } from './interior.js';
 import { TRAMOS, LAMINAS, VUELO_TECHO, ALERO, CAIDA_PORTAL as CAIDA, PISO_TERRAZA, ALTO_TERRAZA, enCasa } from './techo.js';
 
 // Medido con cinta (LEVANTAMIENTO.md)
@@ -65,11 +66,13 @@ const M = {
 
 export const techo = new THREE.Group(); // techo y cielo raso, para poder quitarlos y ver los cuartos
 escena.add(techo);
-// Materiales que el visor deja cambiar: piso de adentro y meseta de la cocina
-export const ACABADOS = { piso: mat(0xd9d2c4, { roughness: 0.45, userData: { liso: true } }), meseta: mat(0xa7adb3, { roughness: 0.5 }) };
-export const pisoReal = new THREE.Group(); // baldosas como están hoy; el visor lo oculta al probar otro piso
+// Piso bajo las baldosas de hoy, el de las ampliaciones cerradas y la meseta de la cocina
+const PISO_BASE = mat(0xd9d2c4, { roughness: 0.45, userData: { liso: true } });
+const ACABADOS = { piso: mat(0xd9d2c4, { roughness: 0.45, userData: { liso: true } }), meseta: mat(0xa7adb3, { roughness: 0.5 }) };
+const pisoReal = new THREE.Group(); // baldosas como están hoy, una pieza por espacio
 escena.add(pisoReal);
 let grupo = escena;
+export let ponerMuebles; // (muebles, ampliaciones): los arma otra vez
 function malla(geo, m, x, y, z) {
   const o = new THREE.Mesh(geo, m);
   o.position.set(x, y, z);
@@ -269,8 +272,8 @@ caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2
 // Interior, según plano/planta.py y LEVANTAMIENTO.md. Coordenadas de la planta: x desde la esquina izquierda, y del frente hacia atrás (z = -y)
 {
   const ATRAS_I = FONDO_CASA - METIDO; // la parte izquierda de atrás sale 0.20
-  caja(ACABADOS.piso, 0, -0.03, -FONDO_CASA, LARGO, 0, 0);
-  caja(ACABADOS.piso, 0, -0.03, -ATRAS_I, LARGO - ATRAS_RECTO, 0, -FONDO_CASA);
+  caja(PISO_BASE, 0, -0.03, -FONDO_CASA, LARGO, 0, 0);
+  caja(PISO_BASE, 0, -0.03, -ATRAS_I, LARGO - ATRAS_RECTO, 0, -FONDO_CASA);
 }
 // Pieza de perfil constante a lo ancho: puntos [y desde el frente, alto]
 function perfilada(m, x, ancho, puntos) {
@@ -278,6 +281,35 @@ function perfilada(m, x, ancho, puntos) {
 }
 // Paredes de adentro (plan.js): se rehacen todas al cambiar una propuesta
 paredInterior.userData.liso = true;
+// Las paredes de adentro toman la pintura y el azulejo del cuarto al que dan: el mapa dice qué espacio hay justo delante de cada cara
+const HONDO = FONDO_CASA - METIDO, PINTADO = {
+  mapa: { value: new THREE.DataTexture(new Uint8Array(240 * 328).fill(255), 240, 328, THREE.RedFormat) },
+  colores: { value: ESPACIOS.map(() => new THREE.Color()) }, datos: { value: ESPACIOS.map(() => new THREE.Vector2()) }, // datos: si va pintada, y hasta dónde sube el azulejo
+};
+PINTADO.mapa.value.unpackAlignment = 1;
+for (const m of [paredInterior, M.pared]) m.onBeforeCompile = s => {
+  Object.assign(s.uniforms, PINTADO);
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSitio, vCara;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSitio = (modelMatrix * vec4(transformed, 1.0)).xyz; vCara = mat3(modelMatrix) * objectNormal;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 vSitio, vCara; uniform sampler2D mapa; uniform vec3 colores[${ESPACIOS.length}]; uniform vec2 datos[${ESPACIOS.length}];`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+    float brillo = 0.0;
+    vec3 cara = normalize(vCara), sitio = vSitio + cara * 0.05;
+    vec2 q = vec2(sitio.x / ${LARGO.toFixed(4)}, -sitio.z / ${HONDO.toFixed(4)});
+    if (abs(cara.y) < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+      int e = int(texture2D(mapa, q).r * 255.0 + 0.5);
+      for (int i = 0; i < ${ESPACIOS.length}; i++) if (i == e) {
+        if (datos[i].x > 0.5) diffuseColor.rgb *= colores[i] / diffuse;
+        if (vSitio.y < datos[i].y) { // azulejo blanco de 0.30 con junta gris
+          vec2 u = vec2(abs(cara.x) > 0.5 ? vSitio.z : vSitio.x, vSitio.y) / 0.30, borde = min(fract(u), 1.0 - fract(u)), ancho = max(fwidth(u), vec2(0.008));
+          float junta = 1.0 - min(smoothstep(0.0, ancho.x * 1.5, borde.x), smoothstep(0.0, ancho.y * 1.5, borde.y));
+          diffuseColor.rgb = mix(vec3(0.86, 0.87, 0.86), vec3(0.42), junta); brillo = 1.0;
+        }
+      }
+    }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (brillo > 0.5) roughnessFactor = 0.2;');
+};
 const tabiques = new THREE.Group();
 escena.add(tabiques);
 export function levantarTabiques(lista) {
@@ -470,59 +502,101 @@ levantarAnexos([]);
   espacio('gris', 3.51, 9.88, 9.41, 12.75, 0.45);
 }
 
-// Muebles y cocina, según las fotos 07 a 21. shortcut: tamaños y sitios estimados, piezas sencillas a escala
+// Muebles (interior.js): piezas sencillas a escala. Cada una se arma centrada, con el ancho en x y la espalda hacia -z, y se gira
+const amueblado = new THREE.Group();
+escena.add(amueblado);
 {
-  const tela = mat(0x6f7a3a, { userData: { radio: 0.07 } }), cama = mat(0x4a6fa5, { userData: { radio: 0.08 } }), losa = mat(0xa7adb3, { roughness: 0.5 }), acero = mat(0xb8bcc0, { roughness: 0.35, metalness: 0.6 });
-  const loza = mat(0xf7f7f2, { roughness: 0.15, userData: { radio: 0.05 } }), oscuro = mat(0x3b3b3b);
-  // Mueble por sus esquinas en la planta (x, y desde el frente) y su alto
-  const m = (mt, xa, ya, xb, yb, h, y0 = 0) => caja(mt, xa, y0, -yb, xb, y0 + h, -ya);
-  const patas = (xa, ya, xb, yb, h, g) => { for (const x of [xa, xb - g]) for (const y of [ya, yb - g]) m(M.madera, x, y, x + g, y + g, h); };
-  const mesa = (xa, ya, xb, yb) => { patas(xa + 0.05, ya + 0.05, xb - 0.05, yb - 0.05, 0.72, 0.06); m(M.madera, xa, ya, xb, yb, 0.045, 0.72); };
-  const silla = (x, y, lado) => { // lado: hacia dónde queda el espaldar, -1 al frente de la casa y 1 atrás
-    patas(x - 0.20, y - 0.20, x + 0.20, y + 0.20, 0.43, 0.04);
-    m(M.madera, x - 0.21, y - 0.21, x + 0.21, y + 0.21, 0.04, 0.43);
-    const ya = lado < 0 ? y - 0.20 : y + 0.16;
-    for (const X of [x - 0.20, x + 0.16]) m(M.madera, X, ya, X + 0.04, ya + 0.04, 0.50, 0.45);
-    for (const h of [0.62, 0.80]) m(M.madera, x - 0.18, ya + 0.005, x + 0.18, ya + 0.035, 0.10, h);
+  const tela = mat(0x6f7a3a, { userData: { radio: 0.07 } }), colcha = mat(0x4a6fa5, { userData: { radio: 0.08 } }), losa = mat(0xa7adb3, { roughness: 0.5 }), acero = mat(0xb8bcc0, { roughness: 0.35, metalness: 0.6 });
+  const loza = mat(0xf7f7f2, { roughness: 0.15, userData: { radio: 0.05 } }), oscuro = M.oscuro;
+  // Bloque por sus lados: a, b a lo ancho; p, q desde el frente del mueble (0) hasta la espalda (d); alto h desde y0
+  let D = 0;
+  const m = (mt, a, p, b, q, h, y0 = 0) => caja(mt, a, y0, D / 2 - q, b, y0 + h, D / 2 - p);
+  const patas = (a, p, b, q, h, g) => { for (const x of [a, b - g]) for (const y of [p, q - g]) m(M.madera, x, y, x + g, y + g, h); };
+  const camaDe = (w, d) => { // almohadas del lado de la espalda
+    m(M.madera, -w / 2, 0, w / 2, d, 0.28); m(loza, -w / 2 + 0.02, 0.02, w / 2 - 0.02, d - 0.02, 0.22, 0.26); m(colcha, -w / 2, 0, w / 2, d * 0.7, 0.24, 0.28);
+    const n = w > 1.5 ? 2 : 1, a = w / n;
+    for (let i = 0; i < n; i++) m(loza, -w / 2 + a * i + 0.12 * a, d * 0.74, -w / 2 + a * (i + 1) - 0.12 * a, d * 0.96, 0.13, 0.47);
   };
-  // Cama: base, colchón y almohadas del lado de la cabecera (extremo derecho)
-  const camaDe = (xa, ya, xb, yb) => {
-    m(M.madera, xa, ya, xb, yb, 0.28); m(loza, xa + 0.02, ya + 0.02, xb - 0.02, yb - 0.02, 0.22, 0.26); m(cama, xa, ya, xb - 0.55, yb, 0.24, 0.28);
-    const n = yb - ya > 1.5 ? 2 : 1, a = (yb - ya) / n;
-    for (let i = 0; i < n; i++) m(loza, xb - 0.48, ya + a * i + 0.12, xb - 0.08, ya + a * (i + 1) - 0.12, 0.13, 0.47);
+  const mesa = (w, d) => { patas(-w / 2 + 0.05, 0.05, w / 2 - 0.05, d - 0.05, 0.72, 0.06); m(M.madera, -w / 2, 0, w / 2, d, 0.045, 0.72); };
+  const FORMAS = {
+    cama: camaDe, mesa, escritorio: (w, d) => { mesa(w, d); m(M.madera, w / 2 - 0.42, 0.06, w / 2 - 0.05, d - 0.05, 0.5, 0.2); },
+    camadoble: (w, d) => { camaDe(w, d - 0.14); m(oscuro, -w / 2, d - 0.14, w / 2, d, 1.10); },
+    ropero: (w, d) => { m(M.madera, -w / 2, 0.02, w / 2, d, 1.90); m(M.marco, -0.005, 0, 0.005, 0.02, 1.80, 0.05); for (const x of [-0.06, 0.04]) m(acero, x, 0, x + 0.02, 0.02, 0.15, 0.95); },
+    mesita: (w, d) => { m(M.madera, -w / 2, 0, w / 2, d, 0.60); m(acero, -w / 2 + 0.05, 0.05, w / 2 - 0.05, d - 0.05, 0.45, 0.60); },
+    sofa: (w, d) => { m(tela, -w / 2, 0, w / 2, d, 0.45); m(tela, -w / 2, d - 0.18, w / 2, d, 0.85); for (const x of [-w / 2, w / 2 - 0.16]) m(tela, x, 0, x + 0.16, d, 0.62); },
+    tele: (w, d) => { m(M.madera, -w / 2, 0, w / 2, d, 0.50); m(oscuro, -w * 0.42, d * 0.6, w * 0.42, d * 0.6 + 0.04, w * 0.47, 0.58); m(oscuro, -0.12, d * 0.5, 0.12, d * 0.8, 0.08, 0.50); },
+    silla: (w, d) => { patas(-w / 2 + 0.01, 0.01, w / 2 - 0.01, d - 0.01, 0.43, 0.04); m(M.madera, -w / 2, 0, w / 2, d, 0.04, 0.43);
+      for (const x of [-w / 2 + 0.01, w / 2 - 0.05]) m(M.madera, x, d - 0.05, x + 0.04, d - 0.01, 0.50, 0.45);
+      for (const h of [0.62, 0.80]) m(M.madera, -w / 2 + 0.03, d - 0.045, w / 2 - 0.03, d - 0.015, 0.10, h); },
+    meseta: (w, d) => m(ACABADOS.meseta, -w / 2, 0, w / 2, d, 0.90),
+    fregadero: (w, d) => { m(acero, -w / 2, 0, w / 2, d, 0.02, 0.90); for (const x of [-w / 2 + 0.04, 0.02]) m(oscuro, x, 0.05, x + w / 2 - 0.06, d - 0.08, 0.005, 0.92); m(acero, -0.015, d - 0.06, 0.015, d - 0.03, 0.22, 0.92); m(acero, -0.012, d - 0.2, 0.012, d - 0.03, 0.02, 1.13); },
+    estufa: (w, d) => { m(acero, -w / 2, 0.02, w / 2, d, 0.90); m(oscuro, -w / 2 + 0.05, 0, w / 2 - 0.05, 0.02, 0.55, 0.15); for (const x of [-w / 4, w / 4]) for (const y of [d * 0.3, d * 0.7]) m(oscuro, x - 0.08, y - 0.08, x + 0.08, y + 0.08, 0.02, 0.90); },
+    nevera: (w, d) => { m(acero, -w / 2, 0.02, w / 2, d, 1.78); m(oscuro, -0.005, 0.01, 0.005, 0.02, 1.70, 0.04); for (const x of [-0.06, 0.04]) m(oscuro, x, 0, x + 0.02, 0.02, 0.5, 0.8); },
+    gabinete: (w, d) => { m(M.blanco, -w / 2, 0.02, w / 2, d, 0.70, 1.45); m(oscuro, -0.004, 0.01, 0.004, 0.02, 0.64, 1.48); },
+    alacena: (w, d) => { m(M.blanco, -w / 2, 0.02, w / 2, d, 1.90); m(oscuro, -0.004, 0.01, 0.004, 0.02, 1.80, 0.05); },
+    repisa: (w, d) => { m(oscuro, -w / 2, 0, w / 2, d, 1.10); m(acero, -w / 2 + 0.05, 0.05, w / 2 - 0.05, d - 0.05, 0.30, 1.10); },
+    lavadora: (w, d) => { m(M.blanco, -w / 2, 0, w / 2, d, 0.95); m(oscuro, -w / 2 + 0.08, 0.08, w / 2 - 0.08, d - 0.18, 0.015, 0.95); m(M.blanco, -w / 2, d - 0.12, w / 2, d, 0.15, 0.95); },
+    inodoro: (w, d) => { m(loza, -w / 2, 0, w / 2, d, 0.42); m(loza, -w / 2, d - 0.20, w / 2, d, 0.80); },
+    lavamanos: (w, d) => { m(loza, -0.1, d * 0.4, 0.1, d * 0.9, 0.72); m(loza, -w / 2, 0, w / 2, d, 0.14, 0.71); m(acero, -0.012, d - 0.07, 0.012, d - 0.045, 0.12, 0.85); },
+    ducha: (w, d) => { m(losa, -w / 2, 0, w / 2, d, 0.10); m(acero, -0.01, d - 0.03, 0.01, d - 0.01, 1.1, 1.0); m(acero, -0.07, d - 0.22, 0.07, d - 0.08, 0.02, 2.08); },
   };
-  // Cocina en L: meseta de losa por la pared izquierda y la de atrás, fregadero, estufa, mesa, nevera y repisa con microondas
-  m(ACABADOS.meseta, 0.15, 9.20, 0.75, 12.95, 0.90);
-  m(ACABADOS.meseta, 0.75, 12.35, 2.30, 12.95, 0.90);
-  m(acero, 0.95, 12.45, 1.75, 12.85, 0.02, 0.90);           // fregadero doble
-  m(acero, 2.40, 12.30, 3.15, 12.95, 0.90);                  // estufa
-  m(oscuro, 2.45, 12.28, 3.10, 12.30, 0.55, 0.15);          // puerta del horno
-  mesa(2.30, 10.90, 3.20, 11.80);               // mesa de la cocina
-  m(acero, 3.67, 8.00, 4.57, 8.75, 1.78);                    // nevera de dos puertas
-  m(oscuro, 3.70, 7.10, 4.30, 7.50, 1.10);                   // repisa
-  m(acero, 3.75, 7.15, 4.25, 7.45, 0.30, 1.10);              // microondas
-  m(M.blanco, 5.05, 7.10, 5.40, 8.20, 1.90);                 // alacena blanca
-  // Sala y comedor
-  m(tela, 5.60, 0.90, 6.30, 2.70, 0.45); m(tela, 6.15, 0.90, 6.30, 2.70, 0.85); // sofá verde
-  mesa(4.30, 5.40, 5.30, 6.30);                 // mesa del comedor
-  for (const [x, y] of [[4.55, 5.10], [5.05, 5.10], [4.55, 6.60], [5.05, 6.60]]) silla(x, y, y - 5.85);
-  // Cuarto principal: cama con cabecera contra el tabique derecho, ropero y mesita con nevera pequeña
-  camaDe(1.45, 3.50, 3.35, 5.10); m(oscuro, 3.35, 3.40, 3.49, 5.20, 1.10);
-  m(M.madera, 2.85, 5.70, 3.45, 6.85, 1.90);
-  m(M.madera, 0.20, 6.15, 0.75, 6.85, 0.60); m(acero, 0.25, 6.20, 0.70, 6.80, 0.45, 0.60);
-  // Baño del cuarto principal: ducha a la izquierda, inodoro al centro, lavamanos a la derecha
-  m(losa, 0.15, 7.60, 1.10, 8.82, 0.10);
-  m(loza, 1.45, 8.30, 1.85, 8.82, 0.42); m(loza, 1.45, 8.62, 1.85, 8.82, 0.80);
-  m(loza, 2.25, 8.50, 2.75, 8.82, 0.85);
-  // Baño de la derecha
-  m(loza, 7.40, 6.90, 7.80, 7.40, 0.42); m(loza, 7.40, 6.90, 7.80, 7.10, 0.80);
-  m(loza, 8.30, 6.90, 8.80, 7.20, 0.85);
-  m(losa, 8.55, 7.40, 9.45, 8.45, 0.10);
-  // Camas de los otros cuartos
-  camaDe(7.55, 1.00, 9.40, 2.40);
-  camaDe(7.55, 4.40, 9.40, 5.80);
-  camaDe(7.55, 11.20, 9.40, 12.75);
+  ponerMuebles = (lista, anexos) => {
+    const antes = grupo;
+    amueblado.traverse(o => o.geometry?.dispose()); amueblado.clear();
+    for (const q of lista) {
+      const z = anexos.find(o => q.x > o.xa && q.x < o.xb && q.y > o.ya && q.y < o.yb), casa = q.x > 0 && q.x < LARGO && q.y > 0 && q.y < FONDO_CASA - METIDO;
+      const enTerraza = q.x > TERRAZA.xa && q.x < TERRAZA.xb && q.y > TERRAZA.ya && q.y < TERRAZA.yb, enPortal = q.x > PORTAL.xa && q.x < PORTAL.xb && q.y > PORTAL.ya && q.y < 0;
+      grupo = new THREE.Group(); D = q.d;
+      grupo.position.set(q.x, z ? pisoDe(z) : casa || enPortal ? 0 : enTerraza ? PISO_TERRAZA : sueloEn(q.x, q.y), -q.y); grupo.rotation.y = -q.giro * Math.PI / 2;
+      amueblado.add(grupo);
+      FORMAS[q.tipo](q.w, q.d);
+    }
+    grupo = antes;
+  };
 }
+
+ponerMuebles(MUEBLES_HOY, []);
+
+// ---- Acabados por espacio (interior.js) ----
+const pisosNuevos = new THREE.Group();
+escena.add(pisosNuevos);
+const materialPiso = {};
+for (const [k, [, , color, aspereza, lado]] of Object.entries(PISOS)) {
+  if (k === 'hoy') continue;
+  const t = mat(color, { roughness: aspereza });
+  if (lado || k === 'madera') { // juntas dibujadas; el vinil, en tablas de 0.20 x 1.20
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = 512;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512);
+    if (lado) { g.strokeStyle = '#a8a49c'; g.lineWidth = 5; g.strokeRect(0, 0, 512, 512); }
+    else for (let i = 0; i < 6; i++) { const y = i * 512 / 6, x = (i * 197) % 512; g.fillStyle = ['#fff', '#e3dcd4', '#f3ece4', '#d8cfc6', '#eee6de', '#e0d8d0'][i]; g.fillRect(0, y, 512, 86); g.fillStyle = '#6b5a4c'; g.fillRect(0, y, 512, 2); g.fillRect(x, y, 2, 86); }
+    const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; tx.repeat.setScalar(1 / (lado || 1.2));
+    t.map = tx;
+  }
+  materialPiso[k] = t;
+}
+// Piso, pintura y azulejo de cada espacio, con las paredes que haya
+export function ponerAcabados(lista, acabados) {
+  const a = acabados ?? {}, rep = repartir(lista), antes = grupo;
+  for (const o of pisosNuevos.children) o.geometry.dispose();
+  pisosNuevos.clear(); grupo = pisosNuevos;
+  ESPACIOS.forEach(({ id }, e) => {
+    const { piso, pared, azulejo } = a[id] ?? {};
+    if (piso) for (const [xa, ya, xb, yb] of pedazos(rep, e)) malla(uvMetros(new THREE.PlaneGeometry(xb - xa, yb - ya).rotateX(-Math.PI / 2), (xa + xb) / 2, 0, -(ya + yb) / 2), materialPiso[piso], (xa + xb) / 2, 0.01, -(ya + yb) / 2).castShadow = false;
+    PINTADO.colores.value[e].set(pared ? PINTURAS[pared][1] : 0xffffff);
+    PINTADO.datos.value[e].set(pared ? 1 : 0, azulejo ?? 0);
+  });
+  const nuevo = a[ANEXOS]?.piso, base = nuevo ? materialPiso[nuevo] : PISO_BASE;
+  ACABADOS.piso.copy(base); ACABADOS.piso.userData = { liso: true }; ACABADOS.piso.needsUpdate = true;
+  const [, , color, aspereza, metal] = MESETAS[a.meseta ?? 'hoy'];
+  ACABADOS.meseta.color.setHex(color); Object.assign(ACABADOS.meseta, { roughness: aspereza, metalness: metal });
+  // Mapa de la planta: qué espacio hay en cada punto, para que cada cara de pared sepa de qué cuarto es
+  const { xs, ys, de } = rep, { data, width, height } = PINTADO.mapa.value.image, en = (ns, n) => { let i = 0; while (i < ns.length - 2 && n >= ns[i + 1]) i++; return i; };
+  const is = Array.from({ length: width }, (_, i) => en(xs, (i + 0.5) * LARGO / width)), js = Array.from({ length: height }, (_, j) => en(ys, (j + 0.5) * HONDO / height));
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) data[j * width + i] = de[is[i]][js[j]] < 0 ? 255 : de[is[i]][js[j]];
+  PINTADO.mapa.value.needsUpdate = true;
+  grupo = antes;
+}
+ponerAcabados(HOY, null);
 
 // Luces: sol (principal), relleno del cielo y contraluz suave desde atrás. La bóveda solo la usa foto.js
 const CENTRO = [LARGO / 2, 0, -5];
@@ -545,8 +619,7 @@ lampara.shadow.camera.near = 0.05;
 escena.add(lampara, lampara.target);
 export const luces = { sol, boveda, ambiente, lampara };
 // Cuartos por sus esquinas en la planta: [x, y desde el frente, x, y]
-export const CUARTOS = [[3.61, 0, 6.35, 6.95], [0, 0, 3.55, 7.00], [0, 7.00, 3.55, 8.90], [0, 8.90, 3.45, 13.10], [3.45, 6.95, 6.41, 9.82],
-  [6.41, 0, 9.56, 3.47], [6.41, 3.47, 9.56, 6.80], [6.41, 6.80, 9.56, 8.54], [6.41, 8.54, 9.56, 9.82], [3.45, 9.82, 9.56, 12.90]];
+export const CUARTOS = ESPACIOS.map(e => e.zona);
 
 // Vistas: [campo de visión, cámara, punto que mira]
 export const VISTAS = {

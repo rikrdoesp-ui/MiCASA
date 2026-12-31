@@ -2,6 +2,7 @@
 import assert from 'node:assert';
 import { HOY, arrastrar, pedazosFuera, copiar, correr, problema, diferencia, presupuesto, leer, comoCSV, comoTexto, textoTotal, bajo, r2, conTecho, altoAtras } from './plan.js';
 import { TECHO_HOY, TRAMOS, avisosTecho } from './techo.js';
+import { MUEBLES, MUEBLES_HOY, ESPACIOS, PISOS, PINTURAS, MESETAS, repartir, espacioEn, medirEspacio, huella, avisosMueble, arrastrarMueble, normalMuebles, normalAcabados } from './interior.js';
 import { sobrante, cubiertaDe, problemaAnexos, tramos, pasos, huecosDe, avisosAnexo, arrastrarAnexo } from './ampliar.js';
 const casi = (a, b, m) => assert(Math.abs(a - b) < 0.005, `${m}: ${a}, se esperaba ${b}`);
 const con = f => { const l = copiar(HOY); f(l); return l; };
@@ -167,6 +168,60 @@ for (const o of [{ lamina: 'toString' }, { lamina: 3 }, { atras: 5 }, { atras: N
 assert.equal(conT(7).descartadas, 1);
 const conTodo = pt(T({ lamina: 'aislante', carriolas: true, atras: 2.6 })).renglones.concat(pt(T({ lamina: 'rojo' })).renglones);
 assert(conTodo.every(q => q.id in leer({ ...copiar(bueno), precios: { [q.id]: 1 } }).precios));
+// Interior. Piso de cada espacio: de cara a cara de sus paredes
+const E = id => ESPACIOS.findIndex(e => e.id === id), rep = repartir(HOY), pi = (muebles, acabados, ws = HOY, zs = [], t = null) => presupuesto(ws, {}, undefined, zs, t, muebles, acabados);
+casi(medirEspacio(rep, HOY, E('cuarto1')).piso, (9.41 - 6.47) * (3.41 - 0.15), 'piso del cuarto 1');
+casi(medirEspacio(rep, HOY, E('sala')).piso, (6.35 - 3.61) * (6.89 - 0.15), 'piso de la sala');
+casi(medirEspacio(rep, HOY, E('cuarto1')).pintar, 2 * (2.94 + 3.26) * 2.4 - 0.95 * 2.1, 'paredes del cuarto 1');
+const banoD = medirEspacio(rep, HOY, E('banoderecha'), 1.8), contornoD = 2 * (2.94 + 1.62);
+casi(banoD.azulejo, contornoD * 1.8 - 0.67 * 1.8, 'azulejo'); casi(banoD.pintar, contornoD * 0.6 - 0.67 * 0.2, 'pintura sobre el azulejo');
+assert(ESPACIOS.every((_, e) => medirEspacio(rep, HOY, e).piso > 1.5));
+// Al correr una pared, el espacio la sigue; al tumbarla, cada uno conserva lo suyo; una pared nueva no se pinta dos veces
+const corr = correr(HOY, 'h7', 7.00), rc = repartir(corr);
+casi(medirEspacio(rc, corr, E('cuarto2')).piso, 2.94 * 3.41, 'cuarto 2 más grande'); assert.equal(espacioEn(rc, 8, 6.9), E('cuarto2'));
+casi(medirEspacio(rc, corr, E('cuarto2')).pintar, (2.94 + 2 * 3.41) * 2.4 - 0.95 * 2.1, 'sin la pared nueva');
+const sin6 = HOY.filter(w => w.id !== 'h6'); assert.equal(espacioEn(repartir(sin6), 8, 3), E('cuarto1')); assert.equal(espacioEn(repartir(sin6), 8, 5), E('cuarto2'));
+// Corrida apenas, pisando la vieja: es toda nueva y no se pinta otra vez como de hoy
+const apenas = correr(HOY, 'h7', 6.85); casi(medirEspacio(repartir(apenas), apenas, E('cuarto2')).pintar, (2.94 + 2 * 3.255) * 2.4 - 0.95 * 2.1, 'corrida 5 cm');
+// Corrida más de un metro: la franja es de la sala, no del cuarto que perdió terreno
+const ancha = correr(HOY, 'h5', 7.61), ra = repartir(ancha); assert.equal(espacioEn(ra, 7, 2), E('sala')); assert.equal(espacioEn(ra, 8, 2), E('cuarto1'));
+// El azulejo sobre una pared nueva no se pinta
+const parte = [...copiar(HOY), { id: 'n1', xa: 7.9, ya: 0.15, xb: 7.9, yb: 3.41, tipo: 'bloque4', huecos: [] }];
+const sinAz = pi(null, null, parte).d, conAz = pi(null, { cuarto1: { azulejo: 2.4 } }, parte); casi(conAz.d.azulejoNuevo, 2 * 3.26 * 2.4, 'azulejo en pared nueva');
+assert(conAz.d.azulejo > conAz.d.azulejoNuevo && sinAz.azulejoNuevo === 0 && !conAz.renglones.some(q => q.id === 'mo-pintura'));
+// Acabados: cantidades y renglones
+d = pi(null, { cuarto1: { piso: 'claro', quitar: true, pared: 'blanco' }, banoderecha: { azulejo: 1.8 }, sala: { piso: 'madera' } });
+const de = id => d.renglones.find(q => q.id === id)?.cantidad;
+casi(d.d.porcelanato, 2.94 * 3.26, 'porcelanato'); casi(d.d.vinil, 2.74 * 6.74, 'vinil'); casi(d.d.pisoViejo, 2.94 * 3.26, 'piso que se quita'); casi(d.d.repintar, 2 * 6.2 * 2.4 - 1.995, 'pintura');
+assert(de('pegamento') === Math.ceil((2.94 * 3.26 + d.d.azulejo) / 4 * 1.1) && de('piso-viejo') === 9.58 && de('mo-vinil') > 18 && de('baldosa') === undefined);
+casi(de('escombro'), 2.94 * 3.26 * 0.03 * 1.3, 'escombro');
+d = pi(null, { anexos: { piso: 'gris' } }, HOY, [cuarto]).d; assert(d.baldosa === 0); casi(d.porcelanato, 14 - 0.18 * 11, 'piso de la ampliación');
+// Muebles: los de hoy no cuestan; mudar un inodoro es plomería; una meseta mudada se hace otra vez
+assert.equal(pi(copiar(MUEBLES_HOY), {}).renglones.length, 0); assert.equal(normalMuebles(copiar(MUEBLES_HOY)), null);
+const conM = f => { const l = copiar(MUEBLES_HOY); return f(l) ?? l; }, mueble = (l, id) => l.find(m => m.id === id);
+assert.deepEqual(pi(conM(l => { mueble(l, 'm19').x += 0.3; mueble(l, 'm9').x -= 0.5; }), null).renglones.map(q => [q.id, q.cantidad]), [['mo-agua', 1]]);
+assert.deepEqual(pi(conM(l => { mueble(l, 'm2').x += 0.3; }), null).renglones.map(q => [q.id, q.cantidad]), [['mesetabase', 1.55], ['quitar-meseta', 1.55]]);
+assert.deepEqual(pi(conM(l => [...l.filter(m => m.id !== 'm20'), { id: 'm27', tipo: 'sofa', x: 5, y: 3, w: 1.8, d: 0.8, giro: 0 }]), null).renglones.map(q => [q.id, q.cantidad]), [['mu-sofa', 1], ['quitar-aparato', 1]]);
+casi(pi(null, { meseta: 'granito' }).renglones[0].cantidad, 3.75 * 0.6 + 1.55 * 0.6, 'granito');
+// Avisos: los de hoy no quedan en una pared ni se enciman, y cada caso avisa
+const av = (o, l = MUEBLES_HOY) => avisosMueble({ ...l[8], ...o }, l, HOY, [], [[5.41, 0.07, 6.41, 0.07, true]]).join(' ');
+for (const m of MUEBLES_HOY) assert(!avisosMueble(m, MUEBLES_HOY, HOY).some(t => /pared|encima|meseta/.test(t)), m.id + avisosMueble(m, MUEBLES_HOY, HOY));
+assert(av({ x: 6.3 }).includes('pared') && av({ x: 5.9, y: 1 }).includes('puerta') && av({ x: 4.8, y: 5.8 }).includes('encima') && av({ x: -5, y: 5 }) === '');
+assert(avisosMueble({ ...MUEBLES_HOY[2], x: 5 }, MUEBLES_HOY, HOY).join().includes('meseta'));
+// Arrastrar: se pega a la pared y vuelve a su sitio
+const corrido = arrastrarMueble(MUEBLES_HOY, 'm9', -1.0, 0, HOY); casi(huella(mueble(corrido, 'm9'))[0], 4.60, 'de 5 en 5');
+assert.deepEqual(arrastrarMueble(corrido, 'm9', 0.97, 0.02, HOY), MUEBLES_HOY); casi(huella(mueble(arrastrarMueble(MUEBLES_HOY, 'm9', -1.95, 0, HOY), 'm9'))[0], 3.61, 'pegado a la pared');
+// Guardar y leer
+const conI = o => leer({ ...copiar(bueno), propuestas: [{ id: 'a', paredes: copiar(HOY), ...o }] }), acab = { sala: { piso: 'gris', quitar: true, pared: 'celeste' }, cocina: { azulejo: 1.5 }, anexos: { piso: 'claro' }, meseta: 'cuarzo' };
+assert.deepEqual(conI({ acabados: acab }).propuestas[0].acabados, acab); assert.deepEqual(conI({ muebles: corrido }).propuestas[0].muebles, corrido);
+assert(conI({}).propuestas[0].muebles === null && conI({ muebles: MUEBLES_HOY, acabados: { sala: { piso: 'hoy' } } }).propuestas[0].acabados === null);
+assert.deepEqual(conI({ muebles: [] }).propuestas[0].muebles, []);
+for (const o of [{ tipo: 'toString' }, { giro: 1.5 }, { giro: '1' }, { w: 0 }, { x: NaN }, { x: 1e9 }, { id: 'x' }, { id: 'm10' }]) assert.equal(conI({ muebles: MUEBLES_HOY.map((m, i) => i ? m : { ...m, ...o }) }).descartadas, 1, JSON.stringify(o));
+for (const a of [3, [], { sala: null }, { sala: { piso: 'constructor' } }, { sala: { azulejo: 9 } }, { sala: { pared: {} } }, { meseta: 'toString' }]) assert.equal(conI({ acabados: a }).descartadas, 1, JSON.stringify(a));
+const tipos = Object.keys(MUEBLES).map((tipo, i) => ({ id: 'm' + (50 + i), tipo, x: 5, y: 3, w: 1, d: 1, giro: 0 }));
+const conInterior = Object.keys(MESETAS).slice(1).flatMap((meseta, i) => pi(tipos, { meseta, banoderecha: { azulejo: 2 }, ...Object.fromEntries(Object.keys(PISOS).slice(1).map((piso, k) => [ESPACIOS[k].id, { piso, quitar: true }])) }).renglones);
+assert(conInterior.every(q => q.id in leer({ ...copiar(bueno), precios: { [q.id]: 1 } }).precios)); assert(conInterior.filter(q => q.id.startsWith('mu-')).length === 4 * (tipos.length - 1));
+assert(Object.keys(PINTURAS).length > 3 && normalAcabados({ meseta: 'hoy', sala: { piso: 'hoy', quitar: true, azulejo: 0 } }) === null);
 // Un archivo al máximo no congela el teléfono
 const llena = Array.from({ length: 20 }, (_, i) => ({ ...cuarto, id: 'a' + (i + 1), xa: 0, xb: 9, ya: 18 + i * 1.2, yb: 19.2 + i * 1.2, huecos: Array.from({ length: 20 }, (_, k) => V(i % 2 ? 'frente' : 'atras', r2(0.12 + k * 0.44), r2(0.52 + k * 0.44))) }));
 const t0 = performance.now(); problemaAnexos(llena, HOY); assert(performance.now() - t0 < 400, 'lento: ' + (performance.now() - t0));
