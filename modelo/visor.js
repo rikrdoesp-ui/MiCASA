@@ -1,7 +1,8 @@
 // Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, cabe, luces, CUARTOS } from './frente.js';
+import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, levantarTabiques, cabe, luces, CUARTOS } from './frente.js';
+import { crearPlanificador } from './planificador.js';
 import { crearFoto } from './foto.js';
 import { cielo } from './materiales.js';
 
@@ -143,6 +144,7 @@ function mover(k, t) {
 }
 const TECLAS = { ArrowUp: 'adelante', KeyW: 'adelante', ArrowDown: 'atras', KeyS: 'atras', ArrowLeft: 'izq', KeyA: 'izq', ArrowRight: 'der', KeyD: 'der' };
 addEventListener('keydown', e => {
+  if (planificador.abierto()) return;
   if (e.key === 'Escape' && caminando) { if (pad.contains(document.activeElement)) bCaminar.focus(); irA(''); return; }
   if (!TECLAS[e.code] || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('#pad button, select, summary')) return;
   e.preventDefault(); mando[TECLAS[e.code]] = 1;
@@ -182,7 +184,7 @@ for (const [parte, lista] of Object.entries(OPCIONES)) {
 }
 
 // Ventanas: mover de a 10 cm, quitar y devolver. Izquierda y derecha son vistas desde afuera
-// shortcut: los cambios se pierden al recargar, y no se revisa si la ventana cae sobre un tabique de adentro
+// shortcut: no se revisa si la ventana cae sobre una pared de adentro
 const lista = paredes.flatMap(p => p.ventanas.map(v => ({ p, v, hoy: { ...v } })));
 const sVentana = document.getElementById('s-ventana'), bQuitar = document.getElementById('b-quitar'), hVentanas = document.getElementById('h-ventanas');
 lista.forEach(({ v }, i) => sVentana.add(new Option(v.nombre, i)));
@@ -215,7 +217,7 @@ function mirarVentana() {
   xVista = v.x;
   orbita.update();
 }
-const decir = ({ v }, extra = '') => avisar(`${v.nombre}${extra}. A ${metros(v.x)} de la esquina izquierda y ${metros(v.y - (v.piso ?? 0))} del piso.`);
+const decir = ({ v }, extra = '', guardado = '') => avisar(`${v.nombre}${extra}. A ${metros(v.x)} de la esquina izquierda y ${metros(v.y - (v.piso ?? 0))} del piso.${guardado}`);
 hVentanas.addEventListener('toggle', () => { if (hVentanas.open) { mirarVentana(); decir(elegida()); } marcar(); });
 sVentana.addEventListener('change', () => { mirarVentana(); marcar(); decir(elegida(), elegida().v.quitada ? ', quitada' : ''); });
 for (const b of document.querySelectorAll('button[data-paso]')) b.addEventListener('click', () => {
@@ -226,19 +228,35 @@ for (const b of document.querySelectorAll('button[data-paso]')) b.addEventListen
   Object.assign(e.v, nueva); levantar(e.p);
   if (Math.abs(nueva.x - xVista) > 0.8) mirarVentana(); // que no se salga de la pantalla
   marcar(); // levantar vacía la pared, también la marca
-  decir(e);
+  decir(e, '', planificador.guardarVentanas());
 });
 bQuitar.addEventListener('click', () => {
   const e = elegida();
   if (e.v.quitada && !cabe(e.p, e.v)) { avisar('No se puede volver a poner: otra ventana ocupa ese sitio. Mueve esa primero.'); return; }
   e.v.quitada = !e.v.quitada;
   levantar(e.p); marcar();
-  avisar(`${e.v.nombre}: ${e.v.quitada ? 'quitada' : 'puesta otra vez'}.`);
+  avisar(`${e.v.nombre}: ${e.v.quitada ? 'quitada' : 'puesta otra vez'}.${planificador.guardarVentanas()}`);
 });
 document.getElementById('b-restaurar').addEventListener('click', () => {
+  ponerVentanas([]);
+  avisar('Todas las ventanas están como hoy.' + planificador.guardarVentanas());
+});
+// Deja las ventanas como hoy más los cambios dados; el que ya no quepa se descarta
+function ponerVentanas(cambios) {
   for (const { v, hoy } of lista) Object.assign(v, { quitada: false }, hoy);
+  const tocadas = cambios.flatMap(c => lista.filter(e => e.v.nombre === c.nombre).map(e => { Object.assign(e.v, { x: c.x, y: c.y, quitada: c.quitada }); return e; }));
+  for (const e of tocadas) if (!e.v.quitada && !cabe(e.p, e.v)) Object.assign(e.v, { quitada: false }, e.hoy);
   paredes.forEach(levantar); marcar();
-  avisar('Todas las ventanas están como hoy.');
+}
+const leerVentanas = () => lista.filter(({ v, hoy }) => v.quitada || Math.abs(v.x - hoy.x) > 0.001 || Math.abs(v.y - hoy.y) > 0.001).map(({ v }) => ({ nombre: v.nombre, x: v.x, y: v.y, quitada: !!v.quitada }));
+// Puertas y ventanas de afuera en la planta: [x, y, x, y, es puerta]
+const esquina = new THREE.Vector3();
+const enPlanta = (p, x) => { p.nodo.updateWorldMatrix(true, false); p.nodo.localToWorld(esquina.set(x, 0, -0.075)); return [esquina.x, -esquina.z]; };
+const aberturas = () => paredes.flatMap(p => [...p.ventanas.filter(v => !v.quitada).map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), false]), ...p.puertas.map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), true])]);
+const planificador = crearPlanificador({
+  ventanas: { leer: leerVentanas, poner: ponerVentanas }, aberturas,
+  aplicar: ws => { levantarTabiques(ws); pintar(); },
+  ver: nombre => { irA('#interior'); ponerTecho(false); avisar(`${nombre}, desde arriba y sin techo. ${AYUDA_LIBRE}`); },
 });
 
 const reloj = new THREE.Clock(), foco = new THREE.Vector3();
@@ -270,4 +288,4 @@ r.setAnimationLoop(() => {
 });
 
 irA('');
-avisar(AYUDA_LIBRE);
+avisar(planificador.nombre() === 'Casa de hoy' ? AYUDA_LIBRE : `Estás viendo: ${planificador.nombre()}. ${AYUDA_LIBRE}`);

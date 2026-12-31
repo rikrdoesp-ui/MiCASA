@@ -32,6 +32,7 @@
 </header>
 <div class="abajo">
   <div class="herramientas">
+    <button type="button" id="b-planificar">Planificar</button>
     <button type="button" id="b-caminar" aria-pressed="false">Caminar</button>
     <button type="button" id="b-techo" aria-pressed="false">Sin techo</button>
     <details class="hoja" name="hoja">
@@ -74,6 +75,64 @@
     <button type="button" data-mando="der" aria-label="Girar a la derecha"><svg class="ic" aria-hidden="true"><use href="#i-der"/></svg></button>
   </div>
 </div>
+<dialog id="planificador" aria-labelledby="pl-titulo">
+  <header class="pl-cabeza">
+    <h2 id="pl-titulo">Planificar</h2>
+    <select id="pl-propuesta" aria-label="Propuesta"></select>
+    <button type="button" id="pl-ver">Ver en 3D</button>
+  </header>
+  <nav class="vistas" aria-label="Partes del planificador">
+    <button type="button" data-pestana="plano">Plano</button>
+    <button type="button" data-pestana="materiales">Materiales</button>
+    <button type="button" data-pestana="propuestas">Propuestas</button>
+  </nav>
+  <p id="pl-aviso" class="estado" role="status" aria-live="polite"></p>
+  <section data-hoja="plano" class="pl-hoja pl-dos" aria-label="Plano">
+    <svg id="pl-plano" viewBox="-0.35 -0.6 10.26 14.25" role="img" aria-label="Plano de la casa visto desde arriba. Las mismas paredes se eligen y se cambian con los campos."></svg>
+    <div class="pl-panel">
+      <div class="pl-fila">
+        <button type="button" id="pl-agregar">Agregar pared</button>
+        <button type="button" id="pl-deshacer">Deshacer</button>
+      </div>
+      <label>Pared <select id="pl-pared"></select></label>
+      <div id="pl-detalle"></div>
+      <p class="pl-costo">Costo: <strong id="pl-total"></strong></p>
+    </div>
+  </section>
+  <section data-hoja="materiales" class="pl-hoja" aria-label="Materiales" hidden>
+    <table id="pl-renglones">
+      <thead><tr><th scope="col">Renglón</th><th scope="col">Precio (B/.)</th><th scope="col">Subtotal</th></tr></thead>
+    </table>
+    <div class="pl-fila">
+      <button type="button" id="pl-compartir">Compartir lista</button>
+      <button type="button" id="pl-csv">Bajar para Excel</button>
+    </div>
+    <ul id="pl-notas"></ul>
+    <details class="pl-mas">
+      <summary>Cómo se calcula</summary>
+      <p>Son valores de partida. Corrígelos con los de tu albañil o tu ferretería; vacío vuelve al valor de partida.</p>
+      <div id="pl-rend"></div>
+    </details>
+  </section>
+  <section data-hoja="propuestas" class="pl-hoja" aria-label="Propuestas" hidden>
+    <table>
+      <thead><tr><th scope="col">Propuesta</th><th scope="col">Cambios</th><th scope="col">Costo</th></tr></thead>
+      <tbody id="pl-lista"></tbody>
+    </table>
+    <label>Nombre de la propuesta elegida <input id="pl-nombre" type="text" maxlength="40" autocomplete="off"></label>
+    <div class="pl-fila">
+      <button type="button" id="pl-nueva">Nueva</button>
+      <button type="button" id="pl-duplicar">Duplicar</button>
+      <button type="button" id="pl-borrar">Borrar</button>
+    </div>
+    <div class="pl-fila">
+      <button type="button" id="pl-exportar">Pasar a otro equipo</button>
+      <button type="button" id="pl-importar">Traer propuestas</button>
+      <input id="pl-archivo" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p>Todo se guarda solo en este equipo. Safari puede borrarlo si pasas una semana sin abrir la página: agrégala a la pantalla de inicio o guarda una copia con "Pasar a otro equipo".</p>
+  </section>
+</dialog>
 <noscript><p class="estado">Este visor necesita JavaScript.</p></noscript>
 <script>__SCRIPT__</script>
 </body>

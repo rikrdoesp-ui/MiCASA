@@ -4,8 +4,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ponerEntorno } from './entorno.js';
 import { bloqueVisto, pintura, repello, cemento, cesped, grava, madera, zinc, paredInterior, laminas, cielo as fondo } from './materiales.js';
 
+import { LARGO, FONDO_CASA, ALTO_CUMBRERA, ALTO_ATRAS, CUMBRERA, ATRAS_RECTO, METIDO, GRUESO, ALTO_INT, QUIEBRE, CAIDA_ATRAS, bajo, HOY, enX, eje, grueso } from './plan.js';
+
 // Medido con cinta (LEVANTAMIENTO.md)
-const LARGO = 9.56, ALTO_PARED = 2.80;
+const ALTO_PARED = 2.80;
 const DESNIVEL = 0.05; // el piso baja a la izquierda de la segunda columna
 const VENTANAS = [
   { nombre: 'Frente: cuarto principal', piso: -DESNIVEL, x: 0.75, y: 1.07 - DESNIVEL, w: 1.00, h: 1.00 },
@@ -15,8 +17,6 @@ const VENTANAS = [
 const PUERTAS = [{ x: 2.35, y: -DESNIVEL, w: 0.96, h: 2.10 }, { x: 5.41, w: 1.00, h: 2.10 }];
 
 // Lado derecho. Largo y alturas medidos; ventanas y puerta, estimadas con la foto. x: desde la esquina del frente hacia atrás
-const FONDO_CASA = 4.80 + 3.80 + 4.30, ALTO_CUMBRERA = 3.30, ALTO_ATRAS = 2.20; // medido
-const CUMBRERA = 3.80; // estimado: distancia de la esquina del frente al punto más alto
 const VENTANAS_D = [
   { nombre: 'Derecha: cuarto 1', x: 1.35, y: 1.00, w: 1.00, h: 1.00 },
   { nombre: 'Derecha: cuarto 2', x: 4.75, y: 1.00, w: 1.00, h: 1.00 },
@@ -25,9 +25,8 @@ const VENTANAS_D = [
 const PUERTAS_D = [{ x: 8.60, w: 1.00, h: 2.10 }];
 
 // Atrás, medido mirando la casa desde atrás: x desde la esquina trasera derecha
-// Después de 6.15 la pared cambia 0.20 de plano hasta la otra esquina. Ricardo dijo que se mete, pero el lado
-// izquierdo (13.11) solo cuadra con el derecho (12.90) si sale; él pidió ajustarlo para que cuadre
-const ATRAS_RECTO = 6.15, METIDO = -0.20;
+// Después de 6.15 la pared cambia 0.20 de plano hasta la otra esquina. Se dijo que se mete, pero el lado
+// izquierdo (13.11) solo cuadra con el derecho (12.90) si sale; se ajustó para que cuadre
 const PUERTAS_T = [{ x: 0, w: 0.96, h: 2.10 }]; // alto estimado; x medida desde donde se mete la pared
 const VENTANAS_T = [{ nombre: 'Atrás: cocina', x: 0.96 + 0.76, y: 2.20 - 0.20 - 0.85, w: 0.87, h: 0.85 }];
 
@@ -40,7 +39,7 @@ const VIGA_ABAJO = 2.05; // medido
 const VIGA_ARRIBA = VIGA_ABAJO + 0.45; // alto de viga medido, aproximado
 const MURETE = 0.20, MURITO = { x: 5.33, w: 0.23, h: 0.40 }; // medido; x sale del paso de 0.90 hasta la columna 3
 const ESCALON = 0.05; // medido: el portal sube lo mismo sobre el terreno en los dos niveles
-const SUELO = -DESNIVEL - ESCALON, GRUESO = 0.15, PUNTA = 0.50, ALERO = PUNTA + 0.15;
+const SUELO = -DESNIVEL - ESCALON, PUNTA = 0.50, ALERO = PUNTA + 0.15;
 const CAIDA = 0.20 / (FONDO - COL); // pendiente medida en las vigas: 0.70 a 0.50
 
 // Las sumas medidas en sitio deben cerrar
@@ -158,14 +157,12 @@ function puerta({ x, y = 0, w, h }) {
 
 pared([[0, ALTO_PARED], [LARGO, ALTO_PARED]], VENTANAS, PUERTAS);
 
-// Lados: mismo perfil de techo. El izquierdo y el de atrás van lisos hasta medirlos
+// Lados y parte de atrás, con el mismo perfil de techo
 const perfilLado = [[0, ALTO_PARED], [CUMBRERA, ALTO_CUMBRERA], [FONDO_CASA, ALTO_ATRAS]];
-for (const [x, v, d, fin] of [[LARGO, VENTANAS_D, PUERTAS_D, FONDO_CASA], ]) {
-  grupo = new THREE.Group();
-  grupo.position.x = x; grupo.rotation.y = Math.PI / 2;
-  pared([...perfilLado.slice(0, 2), [fin, ALTO_ATRAS]], v, d, M.repello);
-  escena.add(grupo);
-}
+grupo = new THREE.Group();
+grupo.position.x = LARGO; grupo.rotation.y = Math.PI / 2;
+pared(perfilLado, VENTANAS_D, PUERTAS_D, M.repello);
+escena.add(grupo);
 grupo = escena;
 for (const [x, z, largo, v, d] of [
   [LARGO, -FONDO_CASA, ATRAS_RECTO, [], []],
@@ -185,7 +182,7 @@ caja(M.bloque, LARGO - ATRAS_RECTO - GRUESO, SUELO, -FONDO_CASA + METIDO, LARGO 
   const desdeFrente = [ // medidas desde la esquina del frente; alturas estimadas con la foto
     { nombre: 'Izquierda: cuarto principal', s: 4.66, y: 1.00, w: 1.00, h: 1.00 },
     { nombre: 'Izquierda: cocina, primera', s: 9.28, y: 1.30, w: 0.70, h: 0.80 }, // alto y altura medidos
-    { nombre: 'Izquierda: baño principal', s: 7.70, y: 1.70, w: 0.50, h: 0.40 }, // ventanita del baño: centrada en la pared del baño (Ricardo); tamaño estimado
+    { nombre: 'Izquierda: baño principal', s: 7.70, y: 1.70, w: 0.50, h: 0.40 }, // ventanita del baño: centrada en la pared del baño; tamaño estimado
     { nombre: 'Izquierda: cocina, segunda', s: 10.91 + 0.70, y: 1.30, w: 0.70, h: 0.80 }, // igual a la anterior, medido
   ];
   grupo = new THREE.Group();
@@ -241,7 +238,6 @@ caja(M.bloque, COLUMNAS[2] + COL / 2, SUELO, mz0, COLUMNAS[3] - COL / 2, MURETE,
 
 // Techo metálico ondulado: baja desde la pared hacia la calle
 const zF = FONDO + ALERO, x0 = -0.40, x1 = LARGO + 0.40; // medido; se asume igual a los dos lados
-const CAIDA_ATRAS = (ALTO_CUMBRERA - ALTO_ATRAS) / (FONDO_CASA - CUMBRERA);
 const CAIDA_FRENTE = (ALTO_CUMBRERA - ALTO_PARED) / CUMBRERA;
 const techoY = z => 0.08 + (z > 0 ? ALTO_PARED - CAIDA * z
   : z > -CUMBRERA ? ALTO_PARED - CAIDA_FRENTE * z
@@ -290,46 +286,10 @@ caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2
 
 // Interior, según plano/planta.py y LEVANTAMIENTO.md. Coordenadas de la planta: x desde la esquina izquierda, y del frente hacia atrás (z = -y)
 {
-  const ALTO_INT = 2.40, G = 0.12; // cielo raso medido aprox.; grosor de tabique supuesto
-  const interior = paredInterior, cielo = laminas;
-  interior.userData.liso = true;
+  const cielo = laminas;
   const ATRAS_I = FONDO_CASA - METIDO; // la parte izquierda de atrás sale 0.20
   caja(ACABADOS.piso, 0, -0.03, -FONDO_CASA, LARGO, 0, 0);
   caja(ACABADOS.piso, 0, -0.03, -ATRAS_I, LARGO - ATRAS_RECTO, 0, -FONDO_CASA);
-  // Tabique de (a,ya) a (b,yb), recto en x o en y; huecos: [desde, hasta, abajo, arriba] a lo largo del tabique
-  function tabique(xa, ya, xb, yb, huecos = []) {
-    const enX = ya === yb, l0 = enX ? xa : ya, l1 = enX ? xb : yb;
-    const tramo = (a, b, y0, y1) => enX ? caja(interior, a, y0, -ya - G / 2, b, y1, -ya + G / 2)
-      : caja(interior, xa - G / 2, y0, -b, xa + G / 2, y1, -a);
-    let desde = l0;
-    for (const [a, b, abajo, arriba] of huecos) if (a < Math.min(l0, l1) || b > Math.max(l0, l1) || a >= b || abajo >= arriba || arriba > ALTO_INT) throw new Error(`Hueco fuera del tabique: ${a}-${b}`);
-    for (const [a, b, abajo, arriba] of huecos.toSorted((p, q) => p[0] - q[0])) {
-      tramo(desde, a, 0, ALTO_INT);
-      if (abajo > 0) tramo(a, b, 0, abajo);
-      tramo(a, b, arriba, ALTO_INT);
-      desde = b;
-    }
-    tramo(desde, l1, 0, ALTO_INT);
-  }
-  // Atrás el techo baja de 2.40: ahí el cielo raso y el tabique lo siguen (supuesto) para no atravesarlo
-  const bajo = y => Math.min(ALTO_INT, ALTO_ATRAS + CAIDA_ATRAS * (FONDO_CASA - y) - 0.08);
-  const QUIEBRE = FONDO_CASA - (ALTO_INT - ALTO_ATRAS + 0.08) / CAIDA_ATRAS;
-  // Pieza de perfil constante a lo ancho: puntos [y desde el frente, alto]
-  const perfilada = (m, x, ancho, puntos) => {
-    malla(new THREE.ExtrudeGeometry(new THREE.Shape(puntos.map(q => new THREE.Vector2(...q))), { depth: ancho, bevelEnabled: false }), m, x, 0, 0).rotation.y = Math.PI / 2;
-  };
-  const P = (a, b, h = 2.10) => [a, b, 0, h];
-  tabique(3.55, 0, 3.55, 8.90);                           // cuarto principal y su baño | sala-comedor
-  tabique(0, 7.00, 3.55, 7.00, [P(1.27, 2.02)]);         // cuarto principal | baño (puerta medida)
-  tabique(0, 8.90, 3.55, 8.90);                           // baño | cocina
-  tabique(3.55, 6.95, 6.41, 6.95, [[3.95, 4.95, 1.10, 1.68], P(5.45, 6.30)]); // arco medido (forma recta) y paso al pasillo
-  tabique(6.41, 0, 6.41, 8.54, [P(2.45, 3.40), P(3.52, 4.47), P(7.22, 7.89, 2.00)]); // puertas medidas
-  tabique(6.41, 3.47, LARGO, 3.47);                       // cuarto 1 | cuarto 2
-  tabique(6.41, 6.80, LARGO, 6.80);                       // cuarto 2 | baño
-  tabique(6.41, 8.54, LARGO, 8.54);                       // baño | pasillo
-  tabique(3.45, 9.82, LARGO, 9.82, [P(6.61, 7.61)]);      // pasillo | cuarto de atrás
-  tabique(3.45, 9.82, 3.45, QUIEBRE);                     // cocina | cuarto de atrás
-  perfilada(interior, 3.45 - G / 2, G, [[QUIEBRE, 0], [FONDO_CASA, 0], [FONDO_CASA, bajo(FONDO_CASA)], [QUIEBRE, ALTO_INT]]);
   {
     grupo = techo;
     for (const [x, ancho, fin] of [[0, LARGO - ATRAS_RECTO, ATRAS_I], [LARGO - ATRAS_RECTO, ATRAS_RECTO, FONDO_CASA]])
@@ -338,6 +298,44 @@ caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2
     grupo = escena;
   }
 }
+// Pieza de perfil constante a lo ancho: puntos [y desde el frente, alto]
+function perfilada(m, x, ancho, puntos) {
+  malla(new THREE.ExtrudeGeometry(new THREE.Shape(puntos.map(q => new THREE.Vector2(...q))), { depth: ancho, bevelEnabled: false }), m, x, 0, 0).rotation.y = Math.PI / 2;
+}
+// Paredes de adentro (plan.js): se rehacen todas al cambiar una propuesta
+paredInterior.userData.liso = true;
+const tabiques = new THREE.Group();
+escena.add(tabiques);
+export function levantarTabiques(lista) {
+  const antes = grupo;
+  for (const o of tabiques.children) o.geometry.dispose();
+  tabiques.clear();
+  grupo = tabiques;
+  for (const w of lista) {
+    const x = enX(w), { c, l0, l1 } = eje(w), g = grueso(w) / 2;
+    const bloque = (mt, a, b, y0, y1, s = g) => x ? caja(mt, a, y0, -c - s, b, y1, -c + s) : caja(mt, c - s, y0, -b, c + s, y1, -a);
+    const tramo = (a, b, y0, y1 = Infinity) => { // hasta y1, o hasta el cielo raso
+      if (b - a < 0.001) return;
+      if (x || b <= QUIEBRE) { bloque(paredInterior, a, b, y0, Math.min(y1, bajo(x ? c : b))); return; }
+      const alto = y => Math.min(y1, bajo(y));
+      perfilada(paredInterior, c - g, 2 * g, [[a, y0], [b, y0], [b, alto(b)], ...(a < QUIEBRE ? [[QUIEBRE, alto(QUIEBRE)]] : []), [a, alto(a)]]);
+    };
+    let desde = l0;
+    for (const { a, b, abajo, arriba, puerta } of w.huecos.toSorted((p, q) => p.a - q.a)) {
+      tramo(desde, a, 0);
+      if (abajo > 0) tramo(a, b, 0, abajo);
+      tramo(a, b, arriba);
+      if (puerta) { // marco
+        bloque(M.marco, a, a + 0.04, 0, arriba, g + 0.01); bloque(M.marco, b - 0.04, b, 0, arriba, g + 0.01);
+        bloque(M.marco, a, b, arriba - 0.04, arriba, g + 0.01);
+      }
+      desde = b;
+    }
+    tramo(desde, l1, 0);
+  }
+  grupo = antes;
+}
+levantarTabiques(HOY);
 
 // Piso de cada espacio como se ve en las fotos 07 a 21. Dibujo de las baldosas hecho a mano en un canvas: es parecido, no igual
 {

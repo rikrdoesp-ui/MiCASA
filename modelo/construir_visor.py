@@ -1,4 +1,4 @@
-# Arma visor/casa-3d.html: un solo archivo con el JS y el CSS adentro y una CSP con sus hashes. Uso: npm run visor
+# Arma ../index.html: un solo archivo con el JS y el CSS adentro y una CSP con sus hashes. Uso: npm run visor
 import base64, hashlib, subprocess, sys
 from pathlib import Path
 

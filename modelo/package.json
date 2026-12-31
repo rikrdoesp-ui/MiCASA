@@ -1,10 +1,11 @@
 {
   "name": "casa-padres-modelo",
   "private": true,
+  "type": "module",
   "description": "Modelo 3D de la casa y visor interactivo",
   "scripts": {
     "visor": "uv run --no-project python construir_visor.py",
-    "test": "esbuild prueba-ventanas.js --bundle --platform=node --format=esm --log-level=warning | node --input-type=module"
+    "test": "node prueba-plan.js && esbuild prueba-ventanas.js --bundle --platform=node --format=esm --log-level=warning | node --input-type=module"
   },
   "devDependencies": {
     "esbuild": "0.25.0",
