@@ -1,7 +1,8 @@
 // Paredes de adentro, propuestas y cálculo de materiales. Sin three ni DOM, para poder probarlo solo.
 // Metros. x: desde la esquina izquierda del frente; y: desde la pared del frente hacia atrás
-import { LARGO, FONDO_CASA, GRUESO, GRUESO_HOY, QUIEBRE, TIPOS, MAX, bajo, fondoEn, r2, enX, eje } from './casa.js';
+import { LARGO, FONDO_CASA, GRUESO, GRUESO_HOY, QUIEBRE_HOY, conTecho, quiebre, TIPOS, MAX, bajo, fondoEn, r2, enX, eje } from './casa.js';
 import { sumarAnexos, leerAnexos } from './ampliar.js';
+import { sumarTecho, leerTecho } from './techo.js';
 export * from './casa.js';
 
 const P = (a, b, arriba = 2.10) => ({ a, b, abajo: 0, arriba, puerta: true });
@@ -104,13 +105,14 @@ export const RENDIMIENTOS = {
   masilla: ['Masilla por m² de pared de gypsum (kg)', 1],
   tornillo: ['Tornillos por m² de pared de gypsum', 30],
   carriola: ['Separación entre carriolas del techo (m)', 1.2],
-  tornillotecho: ['Tornillos por m² de zinc', 6],
+  tornillotecho: ['Tornillos por m² de techo', 6],
   losa: ['Espesor del piso de concreto (cm)', 10],
   escombro: ['Cuánto crece el escombro suelto (veces)', 1.3],
 };
 export const rendimientosBase = () => Object.fromEntries(Object.entries(RENDIMIENTOS).map(([k, v]) => [k, v[1]]));
 
 // Diferencia entre la casa de hoy y la propuesta: m² de pared nueva por tipo y m² que se tumban.
+// Si el techo se levanta atrás, las paredes de hoy suben hasta el cielo raso nuevo.
 // Compara por línea de pared, en celdas, para que alargar una pared solo cuente el pedazo nuevo
 export function diferencia(lista) {
   const d = { nueva: { bloque4: 0, bloque6: 0, gypsum: 0 }, tumbada: 0, volumen: 0, parche: 0, puertas: 0, dinteles: 0, puertasQuitadas: 0 };
@@ -120,14 +122,14 @@ export function diferencia(lista) {
   for (const k of new Set([...HOY, ...lista].map(clave))) {
     const antes = HOY.filter(w => clave(w) === k), ahora = lista.filter(w => clave(w) === k), todas = [...antes, ...ahora];
     const x = k[0] === 'x', c = eje(todas[0]).c, hasta = (x ? LARGO : fondoEn(c)) - GRUESO;
-    const ls = [...new Set([...todas.flatMap(w => [eje(w).l0, eje(w).l1, ...w.huecos.flatMap(h => [h.a, h.b])]), GRUESO, hasta, ...(x ? [] : [QUIEBRE])])]
+    const ls = [...new Set([...todas.flatMap(w => [eje(w).l0, eje(w).l1, ...w.huecos.flatMap(h => [h.a, h.b])]), GRUESO, hasta, ...(x ? [] : [QUIEBRE_HOY, quiebre()])])]
       .filter(l => l >= GRUESO && l <= hasta).sort((p, q) => p - q);
     for (let i = 1; i < ls.length; i++) {
-      const l = (ls[i - 1] + ls[i]) / 2, tope = bajo(x ? c : l);
-      const hs = [...new Set([0, ...todas.flatMap(w => w.huecos.flatMap(h => [h.abajo, h.arriba]))])].filter(h => h < tope).sort((p, q) => p - q);
+      const l = (ls[i - 1] + ls[i]) / 2, y = x ? c : l, tope = bajo(y), topeHoy = conTecho(null, () => bajo(y));
+      const hs = [...new Set([0, topeHoy, ...todas.flatMap(w => w.huecos.flatMap(h => [h.abajo, h.arriba]))])].filter(h => h < tope).sort((p, q) => p - q);
       hs.push(tope);
       for (let j = 1; j < hs.length; j++) {
-        const h = (hs[j - 1] + hs[j]) / 2, area = (ls[i] - ls[i - 1]) * (hs[j] - hs[j - 1]), a = cubre(antes, l, h), b = cubre(ahora, l, h);
+        const h = (hs[j - 1] + hs[j]) / 2, area = (ls[i] - ls[i - 1]) * (hs[j] - hs[j - 1]), a = h < topeHoy && cubre(antes, l, h), b = cubre(ahora, l, h);
         if (b && !a) d.nueva[b.tipo ?? 'bloque4'] += area;
         if (a && !b) { d.tumbada += area; d.volumen += area * GRUESO_HOY; if (j === 1) d.parche += (ls[i] - ls[i - 1]) * GRUESO_HOY; }
       }
@@ -145,8 +147,8 @@ export function diferencia(lista) {
 }
 
 // Renglones con cantidad para comprar o contratar. Precio en precios[id]; null si falta
-export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anexos = []) {
-  const R = { ...rendimientosBase(), ...rend }, d = sumarAnexos(diferencia(lista), anexos, R.carriola), { bloque4: b4, bloque6: b6, gypsum: g } = d.nueva;
+export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anexos = [], techo = null) {
+  const R = { ...rendimientosBase(), ...rend }, d = conTecho(techo, () => sumarTecho(sumarAnexos(diferencia(lista), anexos, R.carriola), techo, anexos, R.carriola)), { bloque4: b4, bloque6: b6, gypsum: g } = d.nueva;
   const caras = (b4 + b6) * 2 + d.caraVieja; // más la pared de la casa que queda dentro de una ampliación
   const mezcla = b4 * R.pega4 + b6 * R.pega6 + caras * R.repello / 100, extra = 1 + R.extra / 100;
   const arriba = (n, paso = 1) => r2(Math.ceil(n / paso - 1e-6) * paso);
@@ -167,12 +169,15 @@ export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anex
     s('Materiales', 'dintel', 'Dintel (viguita sobre puerta o ventana)', 'unidades', d.dinteles),
     s('Materiales', 'ventana', 'Ventana', 'unidades', d.ventanas),
     m('zinc', 'Zinc para techo', 'm²', d.zinc, 0.1),
+    m('zinccolor', 'Zinc esmaltado para techo', 'm²', d.zinccolor, 0.1),
+    m('panel', 'Lámina con aislante para techo', 'm²', d.panel, 0.1),
+    m('cumbrera', 'Cumbrera (tapa donde se dividen las aguas)', 'm', d.cumbrera, 0.1),
     m('carriola', 'Carriola para techo', 'm', d.carriola, 0.1),
-    m('tornillotecho', 'Tornillos para techo', 'unidades', d.zinc * R.tornillotecho),
+    m('tornillotecho', 'Tornillos para techo', 'unidades', d.techar * R.tornillotecho),
     m('canal', 'Canal o botaguas donde un techo topa con otra pared', 'm', d.canal, 0.1),
     m('concreto', 'Concreto para el piso', 'm³', d.piso * R.losa / 100, 0.1),
     m('baldosa', 'Baldosa', 'm²', d.acabado, 0.1),
-    m('cieloraso', 'Cielo raso', 'm²', d.acabado, 0.1),
+    m('cieloraso', 'Cielo raso', 'm²', d.acabado + d.cielo, 0.1),
     s('Estructura de la ampliación', 'estructura', 'Bases, columnas, vigas y acero, con el precio que dé el ingeniero', 'm²', d.ampliado),
     s('Mano de obra', 'mo-bloque', 'Pegar bloque', 'm²', b4 + b6),
     s('Mano de obra', 'mo-repello', 'Repellar', 'm²', caras),
@@ -180,10 +185,12 @@ export function presupuesto(lista, precios = {}, rend = rendimientosBase(), anex
     s('Mano de obra', 'mo-pintura', 'Pintar', 'm²', caras + g * 2),
     s('Mano de obra', 'mo-puerta', 'Instalar puerta', 'unidades', d.puertas),
     s('Mano de obra', 'mo-ventana', 'Instalar ventana', 'unidades', d.ventanas),
-    s('Mano de obra', 'mo-techo', 'Techar', 'm²', d.zinc),
+    s('Mano de obra', 'mo-techo', 'Techar', 'm²', d.techar),
     s('Mano de obra', 'mo-piso', 'Vaciar el piso', 'm²', d.piso),
     s('Mano de obra', 'mo-baldosa', 'Pegar baldosa', 'm²', d.acabado),
-    s('Mano de obra', 'mo-cielo', 'Instalar cielo raso', 'm²', d.acabado),
+    s('Mano de obra', 'mo-cielo', 'Instalar cielo raso', 'm²', d.acabado + d.cielo),
+    s('Demolición', 'destechar', 'Quitar el techo de hoy', 'm²', d.destechar),
+    s('Demolición', 'cielo-viejo', 'Quitar el cielo raso de atrás', 'm²', d.cielo),
     s('Demolición', 'alero', 'Recortar el alero de hoy', 'm', d.alero),
     s('Demolición', 'demoler', 'Tumbar pared', 'm²', d.tumbada),
     s('Demolición', 'escombro', 'Botar escombro', 'm³', d.volumen * R.escombro),
@@ -221,13 +228,13 @@ const texto = (t, n) => typeof t === 'string' ? t.trim().slice(0, n) : '';
 const lector = (o, claves, a, b) => Object.fromEntries(claves.filter(k => o && Object.hasOwn(o, k) && num(o[k], a, b)).map(k => [k, o[k]]));
 const RENGLONES = ['bloque4', 'bloque6', 'cemento', 'arena', 'lamina', 'poste', 'riel', 'masilla', 'tornillo', 'pintura', 'puerta', 'dintel',
   'mo-bloque', 'mo-repello', 'mo-gypsum', 'mo-pintura', 'mo-puerta', 'demoler', 'escombro', 'parche',
-  'ventana', 'zinc', 'carriola', 'tornillotecho', 'canal', 'concreto', 'baldosa', 'cieloraso', 'estructura', 'mo-ventana', 'mo-techo', 'mo-piso', 'mo-baldosa', 'mo-cielo', 'alero'];
+  'ventana', 'zinc', 'carriola', 'tornillotecho', 'canal', 'concreto', 'baldosa', 'cieloraso', 'estructura', 'mo-ventana', 'mo-techo', 'mo-piso', 'mo-baldosa', 'mo-cielo', 'alero', 'zinccolor', 'panel', 'cumbrera', 'destechar', 'cielo-viejo'];
 export const RENDIMIENTO_MIN = k => ['extra', 'pega4', 'pega6', 'repello', 'manos', 'arena', 'poste', 'riel', 'masilla', 'tornillo', 'tornillotecho', 'losa'].includes(k) ? 0 : k === 'carriola' ? 0.2 : 0.01;
 export function leer(crudo) {
   if (crudo?.formato !== 'casa-padres-plan' || !Array.isArray(crudo.propuestas)) throw new Error('El archivo no es de este planificador.');
   const ids = new Set();
   let descartadas = 0;
-  const propuestas = crudo.propuestas.slice(0, MAX.propuestas).flatMap(p => {
+  const propuestas = crudo.propuestas.slice(0, MAX.propuestas).flatMap(p => { const techo = leerTecho(p?.techo); return conTecho(techo, () => {
     const id = texto(p?.id, 40), vistos = new Set();
     const paredes = Array.isArray(p?.paredes) ? p.paredes.slice(0, MAX.paredes).map(w => {
       if (!w || ![w.xa, w.ya, w.xb, w.yb].every(n => num(n, 0, 20)) || (w.xa === w.xb) === (w.ya === w.yb) || !Array.isArray(w.huecos) || typeof w.id !== 'string' || !/^[\w-]{1,40}$/.test(w.id) || vistos.has(w.id)) return null;
@@ -236,12 +243,12 @@ export function leer(crudo) {
       return huecos.includes(null) ? null : { id: w.id, nombre: texto(w.nombre, 60) || 'Pared', xa: w.xa, ya: w.ya, xb: w.xb, yb: w.yb, huecos, estimada: w.estimada === true, ...(typeof w.tipo === 'string' && Object.hasOwn(TIPOS, w.tipo) ? { tipo: w.tipo } : {}) };
     }) : [null];
     const anexos = paredes.includes(null) ? null : leerAnexos(p.anexos, paredes);
-    if (!id || ids.has(id) || !anexos || problema(paredes)) { descartadas++; return []; }
+    if (!id || ids.has(id) || !anexos || techo === undefined || problema(paredes)) { descartadas++; return []; }
     ids.add(id);
     const ventanas = (Array.isArray(p.ventanas) ? p.ventanas.slice(0, 40) : []).filter(v => v && typeof v.nombre === 'string' && num(v.x, 0, 20) && num(v.y, 0, 3))
       .map(v => ({ nombre: v.nombre.slice(0, 60), x: v.x, y: v.y, quitada: v.quitada === true }));
-    return [{ id, nombre: texto(p.nombre, 40) || 'Propuesta', paredes, ventanas, anexos }];
-  });
+    return [{ id, nombre: texto(p.nombre, 40) || 'Propuesta', paredes, ventanas, anexos, techo }];
+  }); });
   const rend = lector(crudo.rendimientos, Object.keys(RENDIMIENTOS), 0, 10000);
   for (const k in rend) if (rend[k] < RENDIMIENTO_MIN(k)) delete rend[k];
   return { formato: 'casa-padres-plan', activa: ids.has(crudo.activa) ? crudo.activa : null, propuestas, precios: lector(crudo.precios, RENGLONES, 0, 1e6), rendimientos: rend, descartadas };

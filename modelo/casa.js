@@ -5,10 +5,17 @@ export const CUMBRERA = 3.80; // estimado: distancia de la esquina del frente al
 export const ATRAS_RECTO = 6.15, METIDO = -0.20; // atrás, a la izquierda, la casa sale 0.20 (ver frente.js)
 export const GRUESO = 0.15, ALTO_INT = 2.40; // cielo raso aproximado; grosor de tabique supuesto
 export const GRUESO_HOY = 0.12;
-export const CAIDA_ATRAS = (ALTO_CUMBRERA - ALTO_ATRAS) / (FONDO_CASA - CUMBRERA);
+// Alto de la pared de atrás en la propuesta que se está viendo: 2.20 hoy, o más si se levanta el techo.
+// Lo leen las cuentas de paredes y ampliaciones; para calcular otra propuesta sin cambiarlo, conTecho
+let atras = ALTO_ATRAS;
+export const altoAtras = () => atras;
+export const usarTecho = t => { atras = t?.atras ?? ALTO_ATRAS; };
+export function conTecho(t, hacer) { const antes = atras; usarTecho(t); try { return hacer(); } finally { atras = antes; } }
+export const caida = () => (ALTO_CUMBRERA - atras) / (FONDO_CASA - CUMBRERA);
 // Atrás el techo baja de 2.40: ahí el cielo raso y las paredes lo siguen (supuesto) para no atravesarlo
-export const bajo = y => Math.min(ALTO_INT, ALTO_ATRAS + CAIDA_ATRAS * (FONDO_CASA - y) - 0.08);
-export const QUIEBRE = FONDO_CASA - (ALTO_INT - ALTO_ATRAS + 0.08) / CAIDA_ATRAS;
+export const bajo = y => Math.min(ALTO_INT, atras + caida() * (FONDO_CASA - y) - 0.08);
+export const quiebre = () => Math.min(FONDO_CASA - METIDO, FONDO_CASA - (ALTO_INT - atras + 0.08) / caida()); // desde ahí empieza a bajar
+export const QUIEBRE_HOY = quiebre();
 export const fondoEn = x => x <= LARGO - ATRAS_RECTO ? FONDO_CASA - METIDO : FONDO_CASA;
 
 export const TIPOS = { bloque4: ['Bloque de 4" repellado', 0.13], bloque6: ['Bloque de 6" repellado', 0.18], gypsum: ['Gypsum', 0.12] };

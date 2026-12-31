@@ -137,5 +137,6 @@ line.hueco { stroke: #e3ab7d; stroke-width: 0.15; }
 @media (max-width: 799px) and (max-height: 560px) { .pl-dos { display: block; overflow: auto; } #pl-plano { height: 300px; } .pl-panel { overflow: visible; } }
 
 /* Zoom de 400% o pantalla muy baja */
-@media (max-height: 300px) { h1, .barra .estado { position: absolute; clip-path: inset(50%); } button, summary { min-height: 36px; padding-block: 4px; } .herramientas { gap: 3px; } }
+@media (max-height: 300px) { h1, .barra .estado { position: absolute; clip-path: inset(50%); } button, summary { min-height: 36px; padding-block: 4px; }
+  #planificador { overflow: auto; } #planificador .pl-hoja:not([hidden]) { flex: none; overflow: visible; } .herramientas { gap: 3px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

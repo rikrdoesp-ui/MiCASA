@@ -1,7 +1,7 @@
 // Ampliaciones: rectángulos con techo propio, pegados a la casa o sueltos. Sin three ni DOM, para poder probarlo solo.
 // xa, ya, xb, yb: contorno por fuera (y negativa: delante de la casa). cae: lado hacia donde bota el agua, que es el bajo; alto: del piso al techo en ese lado.
 // huecos: { lado, a, b, abajo, arriba, puerta }, con a y b medidos desde el inicio del lado (izquierda o frente)
-import { LARGO, FONDO_CASA, METIDO, ATRAS_RECTO, ALTO_PARED, ALTO_CUMBRERA, ALTO_ATRAS, CUMBRERA, CAIDA_ATRAS, GRUESO, TIPOS, MAX, r2, enX, eje, bajo } from './casa.js';
+import { LARGO, FONDO_CASA, METIDO, ATRAS_RECTO, ALTO_PARED, ALTO_CUMBRERA, CUMBRERA, altoAtras, caida, conTecho, GRUESO, TIPOS, MAX, r2, enX, eje, bajo } from './casa.js';
 import { LINDERO } from './terreno-datos.js';
 
 export const PENDIENTE = 0.12, ALERO_NUEVO = 0.40; // la caída del techo de hoy es parecida
@@ -14,11 +14,11 @@ export const fijo = (z, lado) => z[FIJO[lado]];
 export const rango = (z, lado) => aLoAncho(lado) ? [z.xa, z.xb] : [z.ya, z.yb];
 export const enLado = (z, lado, t) => aLoAncho(lado) ? [t, fijo(z, lado)] : [fijo(z, lado), t];
 
-const perfil = y => y < CUMBRERA ? ALTO_PARED + (ALTO_CUMBRERA - ALTO_PARED) * y / CUMBRERA : Math.max(ALTO_ATRAS, ALTO_CUMBRERA - CAIDA_ATRAS * (y - CUMBRERA));
+const perfil = y => y < CUMBRERA ? ALTO_PARED + (ALTO_CUMBRERA - ALTO_PARED) * y / CUMBRERA : Math.max(altoAtras(), ALTO_CUMBRERA - caida() * (y - CUMBRERA));
 // Paredes de afuera de la casa donde se puede pegar algo, con su alto
 const MUROS = [
   { lado: 'der', c: LARGO, l0: 0, l1: FONDO_CASA, alto: perfil }, { lado: 'izq', c: 0, l0: 0, l1: FONDO_CASA - METIDO, alto: perfil },
-  { lado: 'atras', c: FONDO_CASA, l0: LARGO - ATRAS_RECTO, l1: LARGO, alto: () => ALTO_ATRAS },
+  { lado: 'atras', c: FONDO_CASA, l0: LARGO - ATRAS_RECTO, l1: LARGO, alto: altoAtras },
 ];
 // Terreno de hoy: detrás de la casa está más bajo, y a la izquierda también (igual que las losas de césped de frente.js)
 export const sueloEn = (x, y) => y > FONDO_CASA - 0.001 ? -0.20 : x < 3.5 ? -0.10 : -0.05;
@@ -144,6 +144,7 @@ export function arrastrarAnexo(lista, id, que, dx, dy) {
   return lista.map(o => o === z ? nuevo : o);
 }
 
+export const areaDe = rs => rs.reduce((s, [xa, ya, xb, yb]) => s + (xb - xa) * (yb - ya), 0);
 // Suma las ampliaciones a la diferencia de paredes d (de plan.js). Los cruces de esquina se cuentan en las dos paredes: sobra un poco
 export function sumarAnexos(d, lista, separacion) {
   Object.assign(d, { ampliado: 0, caraVieja: 0, zinc: 0, carriola: 0, canal: 0, alero: 0, piso: 0, acabado: 0, ventanas: 0 });
@@ -151,14 +152,14 @@ export function sumarAnexos(d, lista, separacion) {
   for (const [i, z] of lista.entries()) {
     const ts = tramos(lista, i), area = (z.xb - z.xa) * (z.yb - z.ya), techos = cubiertaDe(lista, i), piso = pisoDe(z);
     d.ampliado += area; d.piso += area;
-    const cubierto = techos.reduce((s, [xa, ya, xb, yb]) => s + (xb - xa) * (yb - ya), 0), k = aLoAncho(z.cae) ? 1 : 0;
+    const cubierto = areaDe(techos), k = aLoAncho(z.cae) ? 1 : 0;
     const baja = Math.max(...techos.map(q => q[k + 2])) - Math.min(...techos.map(q => q[k])); // largo en el sentido de la caída
     d.zinc += cubierto * Math.hypot(1, PENDIENTE);
     d.carriola += cubierto / baja * (Math.ceil(baja / separacion - 1e-6) + 1);
     for (const t of contactos(lista, i)) if (t.j < i) d.canal += t.b - t.a;
     for (const t of ts) {
       if (t.contra?.casa) { d.canal += t.b - t.a; d.alero += integrar(t.a, t.b, l => techoEn(z, ...enLado(z, t.lado, l)) > t.contra.alto(l) - 0.02 ? 1 : 0); }
-      if (z.cerrada && t.contra?.casa) d.caraVieja += integrar(t.a, t.b, l => Math.min(techoEn(z, ...enLado(z, t.lado, l)), t.contra.alto(l)) - piso);
+      if (z.cerrada && t.contra?.casa) d.caraVieja += integrar(t.a, t.b, l => Math.min(techoEn(z, ...enLado(z, t.lado, l)), conTecho(null, () => t.contra.alto(l))) - piso); // lo que se levante ya cuenta como pared nueva
       if (z.cerrada) d.nueva[z.tipo] += integrar(t.a, t.b, l => Math.max(0, techoEn(z, ...enLado(z, t.lado, l)) - (t.contra ? t.contra.alto(l) : piso)));
     }
     if (z.cerrada) {

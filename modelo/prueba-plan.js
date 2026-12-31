@@ -1,6 +1,7 @@
 // Comprueba el cálculo de paredes y materiales: npm test
 import assert from 'node:assert';
-import { HOY, arrastrar, pedazosFuera, copiar, correr, problema, diferencia, presupuesto, leer, comoCSV, comoTexto, textoTotal, bajo, r2 } from './plan.js';
+import { HOY, arrastrar, pedazosFuera, copiar, correr, problema, diferencia, presupuesto, leer, comoCSV, comoTexto, textoTotal, bajo, r2, conTecho, altoAtras } from './plan.js';
+import { TECHO_HOY, TRAMOS, avisosTecho } from './techo.js';
 import { sobrante, cubiertaDe, problemaAnexos, tramos, pasos, huecosDe, avisosAnexo, arrastrarAnexo } from './ampliar.js';
 const casi = (a, b, m) => assert(Math.abs(a - b) < 0.005, `${m}: ${a}, se esperaba ${b}`);
 const con = f => { const l = copiar(HOY); f(l); return l; };
@@ -135,6 +136,37 @@ assert.equal(problemaAnexos([alta], HOY), null); assert.equal(conAnexo([alta]).d
 assert.deepEqual(conAnexo(dos).propuestas[0].anexos, dos); assert.deepEqual(leido.propuestas[0].anexos, []);
 for (const o of [{ id: 'x' }, { cae: 'toString' }, { alto: NaN }, { huecos: [null] }, { huecos: [{ ...P('frente', 1, 1.9), lado: 3 }] }, { xa: 0 }, { ya: '1' }]) assert.equal(conAnexo([z(o)]).descartadas, 1);
 assert.equal(conAnexo({}).descartadas, 1);
+// Techo. Solo zinc nuevo: todo el techo, sin tocar paredes
+const T = o => ({ ...TECHO_HOY, ...o }), pt = (t, zs = [], ws = HOY) => presupuesto(ws, {}, undefined, zs, t);
+d = pt(T({ lamina: 'zinc' })).d;
+const plano = 10.36 * (3.05 * Math.hypot(1, 0.2 / 2.17) + 3.8 * Math.hypot(1, 0.5 / 3.8) + 9.55 * Math.hypot(1, 1.1 / 9.1)) + (6.3 * 4.75 - 5.95 * 0.2) * Math.hypot(1, 0.33 / 4.75); // la terraza empieza 0.20 más atrás donde la pared sale
+casi(d.zinc, plano, 'zinc de todo el techo'); casi(d.destechar, plano, 'techo que se quita'); casi(d.cumbrera, 10.36, 'cumbrera');
+assert(d.nueva.bloque6 === 0 && d.nueva.bloque4 === 0 && d.carriola === 0 && d.cielo === 0);
+assert(pt(T({ lamina: 'rojo' })).d.zinc === 0 && pt(T({ lamina: 'aislante' })).d.panel > 0);
+// Solo levantar atrás a 2.60: se reusa el zinc, suben las paredes de afuera y las de adentro, y el cielo raso queda parejo
+d = pt(T({ atras: 2.6 })).d;
+casi(d.nueva.bloque6, 0.4 * 9.1 + 0.4 * (9.56 + 0.4), 'paredes de afuera que suben'); assert(d.zinc === 0 && d.nueva.bloque4 > 0 && d.nueva.bloque4 < 1 && d.tumbada === 0);
+casi(d.techar, 10.36 * 9.55 * Math.hypot(1, 0.7 / 9.1), 'solo la caída de atrás'); assert(altoAtras() === 2.2, 'el alto se devuelve');
+assert(conTecho(T({ atras: 2.6 }), () => bajo(12.9)) === 2.4 && bajo(12.9) < 2.2);
+casi(d.canal, 3.61, 'canal con la terraza'); casi(d.cielo, 9.56 * 0.28 / (1.1 / 9.1), 'cielo raso de atrás');
+casi(pt(T({ carriolas: true })).d.carriola, 10.36 * (4 + 5 + 9) + 6.3 * 5, 'carriolas');
+// Con un cuarto pegado: sube menos pared sobre la casa, y la cara vieja no se repella dos veces
+casi(pt(T({ atras: 2.6 }), [cuarto]).d.nueva.bloque6 - d.nueva.bloque6, pt(null, [cuarto]).d.nueva.bloque6 - 4 * 0.4, 'sube menos sobre la casa');
+casi(pt(T({ atras: 2.6 }), [cuarto]).d.caraVieja, 6.91, 'cara vieja con el techo levantado');
+// Las ampliaciones llevan la misma lámina
+assert(pt(T({ lamina: 'rojo' }), [cuarto]).d.zinccolor > pt(T({ lamina: 'rojo' })).d.zinccolor - 5 && pt(T({ lamina: 'rojo' }), [cuarto]).d.zinc === 0);
+assert.deepEqual([avisosTecho(TECHO_HOY).length, avisosTecho(T({ atras: 2.6 })).length], [0, 4]);
+assert.equal(TRAMOS[2].alto(0, 12.9).toFixed(2), '2.28');
+const conT = t => leer({ ...copiar(bueno), propuestas: [{ id: 'a', paredes: copiar(HOY), techo: t }] });
+assert.deepEqual(conT(T({ lamina: 'rojo', atras: 2.6 })).propuestas[0].techo, T({ lamina: 'rojo', atras: 2.6 }));
+assert(conT(undefined).propuestas[0].techo === null && conT(TECHO_HOY).propuestas[0].techo === null);
+// Una puerta que solo cabe con el techo levantado no hace perder la propuesta al abrirla
+const altaP = [...copiar(HOY), pared({ xa: 4, ya: 12.4, xb: 6, yb: 12.4, huecos: [{ a: 4.5, b: 5.4, abajo: 0, arriba: 2.3, puerta: true }] })], conPuerta = t => leer({ ...copiar(bueno), propuestas: [{ id: 'a', paredes: altaP, techo: t }] }).descartadas;
+assert.deepEqual([conPuerta(T({ atras: 2.6 })), conPuerta(null)], [0, 1]);
+for (const o of [{ lamina: 'toString' }, { lamina: 3 }, { atras: 5 }, { atras: NaN }, { atras: '2.5' }]) assert.equal(conT(T(o)).descartadas, 1);
+assert.equal(conT(7).descartadas, 1);
+const conTodo = pt(T({ lamina: 'aislante', carriolas: true, atras: 2.6 })).renglones.concat(pt(T({ lamina: 'rojo' })).renglones);
+assert(conTodo.every(q => q.id in leer({ ...copiar(bueno), precios: { [q.id]: 1 } }).precios));
 // Un archivo al máximo no congela el teléfono
 const llena = Array.from({ length: 20 }, (_, i) => ({ ...cuarto, id: 'a' + (i + 1), xa: 0, xb: 9, ya: 18 + i * 1.2, yb: 19.2 + i * 1.2, huecos: Array.from({ length: 20 }, (_, k) => V(i % 2 ? 'frente' : 'atras', r2(0.12 + k * 0.44), r2(0.52 + k * 0.44))) }));
 const t0 = performance.now(); problemaAnexos(llena, HOY); assert(performance.now() - t0 < 400, 'lento: ' + (performance.now() - t0));

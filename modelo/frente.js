@@ -4,8 +4,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ponerEntorno } from './entorno.js';
 import { bloqueVisto, pintura, repello, cemento, cesped, grava, madera, zinc, paredInterior, laminas, cielo as fondo } from './materiales.js';
 
-import { LARGO, FONDO_CASA, ALTO_CUMBRERA, ALTO_ATRAS, CUMBRERA, ATRAS_RECTO, METIDO, GRUESO, ALTO_PARED, ALTO_INT, QUIEBRE, CAIDA_ATRAS, bajo, HOY, enX, eje, grueso } from './plan.js';
+import { LARGO, FONDO_CASA, ALTO_CUMBRERA, ALTO_ATRAS, altoAtras, CUMBRERA, ATRAS_RECTO, METIDO, GRUESO, ALTO_PARED, ALTO_INT, quiebre, bajo, HOY, enX, eje, grueso } from './plan.js';
 import { TERRAZA, tramos, huecosDe, pasos, techoEn, pisoDe, suelos, cubiertaDe, sobrante, PORTAL, fijo, aLoAncho } from './ampliar.js';
+import { TRAMOS, LAMINAS, VUELO_TECHO, ALERO, CAIDA_PORTAL as CAIDA, PISO_TERRAZA, ALTO_TERRAZA, enCasa } from './techo.js';
 
 // Medido con cinta (LEVANTAMIENTO.md)
 const DESNIVEL = 0.05; // el piso baja a la izquierda de la segunda columna
@@ -39,8 +40,7 @@ const VIGA_ABAJO = 2.05; // medido
 const VIGA_ARRIBA = VIGA_ABAJO + 0.45; // alto de viga medido, aproximado
 const MURETE = 0.20, MURITO = { x: 5.33, w: 0.23, h: 0.40 }; // medido; x sale del paso de 0.90 hasta la columna 3
 const ESCALON = 0.05; // medido: el portal sube lo mismo sobre el terreno en los dos niveles
-const SUELO = -DESNIVEL - ESCALON, PUNTA = 0.50, ALERO = PUNTA + 0.15;
-const CAIDA = 0.20 / (FONDO - COL); // pendiente medida en las vigas: 0.70 a 0.50
+const SUELO = -DESNIVEL - ESCALON, PUNTA = 0.50;
 
 // Las sumas medidas en sitio deben cerrar
 const cerca = (a, b) => Math.abs(a - b) < 0.005;
@@ -59,7 +59,7 @@ const M = {
   pared: pintura, columna: pintura, blanco: mat(0xf4f2ec), bloque: cemento,
   piso: mat(0xe9e2d6, { roughness: 0.4 }), junta: mat(0xc9c0b0), madera,
   marco: mat(0x7a4526), vidrio: mat(0x22323c, { roughness: 0.04, transparent: true, opacity: 0.55 }),
-  techo: zinc, viga: mat(0x5b4636),
+  techo: zinc, lamina: zinc.clone(), viga: mat(0x5b4636),
   cesped, grava, cemento, repello, oscuro: mat(0x3b3b3b),
 };
 
@@ -182,7 +182,6 @@ for (const [x, z, largo, v, d] of [
   escena.add(grupo);
 }
 grupo = escena;
-caja(M.bloque, LARGO - ATRAS_RECTO - GRUESO, SUELO, -FONDO_CASA + METIDO, LARGO - ATRAS_RECTO, ALTO_ATRAS, -FONDO_CASA); // escalón de la pared
 
 // Lado izquierdo, visto desde afuera: x desde la esquina de atrás hacia el frente
 {
@@ -245,15 +244,7 @@ for (const x of [MURITO.x, MURITO2]) caja(M.bloque, x, 0, mz0 - 0.035, x + MURIT
 caja(M.bloque, COLUMNAS[2] + COL / 2, SUELO, mz0, COLUMNAS[3] - COL / 2, MURETE, mz1);
 
 // Techo metálico ondulado: baja desde la pared hacia la calle
-const zF = FONDO + ALERO, x0 = -0.40, x1 = LARGO + 0.40; // medido; se asume igual a los dos lados
-const CAIDA_FRENTE = (ALTO_CUMBRERA - ALTO_PARED) / CUMBRERA;
-const techoY = z => 0.08 + (z > 0 ? ALTO_PARED - CAIDA * z
-  : z > -CUMBRERA ? ALTO_PARED - CAIDA_FRENTE * z
-  : ALTO_CUMBRERA + CAIDA_ATRAS * (z + CUMBRERA));
-// Techo de hoy por tramos: [x, y, x, y] en la planta y su alto. Con una ampliación más alta encima, ahí se recorta (levantarAnexos)
-const CASA_Y = FONDO_CASA - METIDO + 0.25, PISO_TERRAZA = -0.15, ALTO_TERRAZA = PISO_TERRAZA + 2.02; // escalón de 0.15 bajando de la casa
-const enCasa = (x, y) => techoY(-y), enTerraza = (x, y) => ALTO_ATRAS + (ALTO_TERRAZA - ALTO_ATRAS) * (y - FONDO_CASA) / (TERRAZA.yb + 0.15 - FONDO_CASA);
-const LAMINAS = [[x0, -zF, x1, 0, enCasa], [x0, 0, x1, CUMBRERA, enCasa], [x0, CUMBRERA, x1, CASA_Y, enCasa], [TERRAZA.xa - 0.15, FONDO_CASA, TERRAZA.xb + 0.15, TERRAZA.yb + 0.15, enTerraza]];
+const zF = FONDO + ALERO, x0 = -VUELO_TECHO, x1 = LARGO + VUELO_TECHO;
 const CARRIOLAS = [0.1, 0.85, 1.6, zF - 0.08, -1.3, -2.5, -3.7, -5, -6.3, -7.6, -8.9, -10.2, -11.5, -12.8].map(z => [x0, -z - 0.03, x1, -z + 0.03]);
 
 // Terraza de atrás. Medido: fondo 4.60 hasta las columnas, ancho 6.00 desde 5.95 de la esquina trasera derecha, 2.02 de alto en el borde
@@ -277,17 +268,9 @@ caja(M.grava, COLUMNAS[1], SUELO, FONDO + 0.5, LARGO + 0.5, 0.01 - ESCALON, 12.2
 
 // Interior, según plano/planta.py y LEVANTAMIENTO.md. Coordenadas de la planta: x desde la esquina izquierda, y del frente hacia atrás (z = -y)
 {
-  const cielo = laminas;
   const ATRAS_I = FONDO_CASA - METIDO; // la parte izquierda de atrás sale 0.20
   caja(ACABADOS.piso, 0, -0.03, -FONDO_CASA, LARGO, 0, 0);
   caja(ACABADOS.piso, 0, -0.03, -ATRAS_I, LARGO - ATRAS_RECTO, 0, -FONDO_CASA);
-  {
-    grupo = techo;
-    for (const [x, ancho, fin] of [[0, LARGO - ATRAS_RECTO, ATRAS_I], [LARGO - ATRAS_RECTO, ATRAS_RECTO, FONDO_CASA]])
-      perfilada(cielo, x, ancho,
-        [[0, ALTO_INT], [QUIEBRE, ALTO_INT], [fin, bajo(fin)], [fin, bajo(fin) + 0.02], [QUIEBRE, ALTO_INT + 0.02], [0, ALTO_INT + 0.02]]);
-    grupo = escena;
-  }
 }
 // Pieza de perfil constante a lo ancho: puntos [y desde el frente, alto]
 function perfilada(m, x, ancho, puntos) {
@@ -307,9 +290,9 @@ export function levantarTabiques(lista) {
     const bloque = (mt, a, b, y0, y1, s = g) => x ? caja(mt, a, y0, -c - s, b, y1, -c + s) : caja(mt, c - s, y0, -b, c + s, y1, -a);
     const tramo = (a, b, y0, y1 = Infinity) => { // hasta y1, o hasta el cielo raso
       if (b - a < 0.001) return;
-      if (x || b <= QUIEBRE) { bloque(paredInterior, a, b, y0, Math.min(y1, bajo(x ? c : b))); return; }
+      if (x || b <= quiebre()) { bloque(paredInterior, a, b, y0, Math.min(y1, bajo(x ? c : b))); return; }
       const alto = y => Math.min(y1, bajo(y));
-      perfilada(paredInterior, c - g, 2 * g, [[a, y0], [b, y0], [b, alto(b)], ...(a < QUIEBRE ? [[QUIEBRE, alto(QUIEBRE)]] : []), [a, alto(a)]]);
+      perfilada(paredInterior, c - g, 2 * g, [[a, y0], [b, y0], [b, alto(b)], ...(a < quiebre() ? [[quiebre(), alto(quiebre())]] : []), [a, alto(a)]]);
     };
     let desde = l0;
     for (const { a, b, abajo, arriba, puerta } of w.huecos.toSorted((p, q) => p.a - q.a)) {
@@ -329,7 +312,7 @@ export function levantarTabiques(lista) {
 levantarTabiques(HOY);
 
 // ---- Ampliaciones (ampliar.js) ----
-const obra = new THREE.Group(), cubierta = new THREE.Group(), [, MURO_DER, MURO_ATRAS, , MURO_IZQ] = paredes;
+const obra = new THREE.Group(), cubierta = new THREE.Group(), [, MURO_DER, MURO_ATRAS, MURO_ATRAS_I, MURO_IZQ] = paredes;
 escena.add(obra); techo.add(cubierta);
 export const cuartosNuevos = []; // para la lámpara al caminar, como CUARTOS
 // Zinc ondulado sobre un rectángulo de la planta, con el alto que dé la función; las ondas corren hacia donde baja
@@ -340,7 +323,7 @@ function lamina(xa, ya, xb, yb, alto, ondaEnX = true) {
     p.setXYZ(i, x, alto(x, y) + 0.02 * Math.sin((ondaEnX ? x : y) * 2 * Math.PI / 0.15), -y);
   }
   geo.computeVertexNormals();
-  malla(uvMetros(geo), M.techo, 0, 0, 0);
+  malla(uvMetros(geo), M.lamina, 0, 0, 0);
 }
 // Pieza recta que sigue la caída del techo: de lo a hi metros respecto al alto dado
 function inclinada(m, xa, ya, xb, yb, alto, lo, hi) {
@@ -351,13 +334,32 @@ function inclinada(m, xa, ya, xb, yb, alto, lo, hi) {
 }
 // Hacia dónde mira cada pared por fuera: dónde empieza, giro, y su x según los metros de la planta
 const ORIENTAR = { frente: (c, a, b) => [a, -c, 0, t => t - a], atras: (c, a, b) => [b, -c, Math.PI, t => b - t], der: (c, a, b) => [c, -a, Math.PI / 2, t => t - a], izq: (c, a, b) => [c, -b, -Math.PI / 2, t => b - t] };
+// Color de la lámina: la de hoy, chorreada, o una nueva lisa
+export function ponerLamina(cual = 'hoy') {
+  const color = LAMINAS[cual][2];
+  M.lamina.copy(zinc);
+  if (color !== null) { Object.assign(M.lamina, { map: null, roughnessMap: null, roughness: 0.45, metalness: cual === 'zinc' ? 0.6 : 0.1 }); M.lamina.color.setHex(color); }
+  M.lamina.needsUpdate = true;
+}
+// Techo de la casa y ampliaciones, con el alto de atrás que esté puesto (usarTecho)
 export function levantarAnexos(lista) {
   const antes = grupo;
   for (const g of [obra, cubierta]) { g.traverse(o => o.geometry?.dispose()); g.clear(); }
   cuartosNuevos.length = 0;
   despejar(lista);
+  // Lo que depende del alto de atrás: paredes, escalón y cielo raso
+  const h = altoAtras(), ATRAS_I = FONDO_CASA - METIDO; // la parte izquierda de atrás sale 0.20
+  MURO_DER.contorno[2][1] = MURO_IZQ.contorno[0][1] = h;
+  for (const p of [MURO_ATRAS, MURO_ATRAS_I]) for (const q of p.contorno) q[1] = h;
+  levantar(MURO_ATRAS_I);
+  grupo = obra;
+  caja(M.bloque, LARGO - ATRAS_RECTO - GRUESO, SUELO, -ATRAS_I, LARGO - ATRAS_RECTO, h, -FONDO_CASA);
   grupo = cubierta;
-  for (const [xa, ya, xb, yb, alto] of LAMINAS) for (const q of sobrante([xa, ya, xb, yb], alto, lista)) lamina(...q, alto);
+  for (const [x, ancho, fin] of [[0, LARGO - ATRAS_RECTO, ATRAS_I], [LARGO - ATRAS_RECTO, ATRAS_RECTO, FONDO_CASA]]) {
+    const q = Math.min(quiebre(), fin - 0.01);
+    perfilada(laminas, x, ancho, [[0, ALTO_INT], [q, bajo(q)], [fin, bajo(fin)], [fin, bajo(fin) + 0.02], [q, bajo(q) + 0.02], [0, ALTO_INT + 0.02]]);
+  }
+  for (const { r, alto } of TRAMOS) for (const q of sobrante(r, alto, lista)) lamina(...q, alto);
   for (const q of CARRIOLAS) for (const [xa, ya, xb, yb] of sobrante(q, enCasa, lista)) { const y = enCasa(0, (q[1] + q[3]) / 2); caja(M.viga, xa, y - 0.11, -yb, xb, y - 0.035, -ya); }
   // Pasos hacia la casa: puertas nuevas en sus paredes de afuera
   const nuevas = pasos(lista), tapados = lista.flatMap((z, i) => z.cerrada ? tramos(lista, i).filter(t => t.contra?.casa).map(t => ({ lado: t.contra.lado, a: t.a, b: t.b })) : []);

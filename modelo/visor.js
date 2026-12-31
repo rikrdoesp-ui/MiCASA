@@ -1,7 +1,7 @@
 // Visor interactivo de la casa: girar con el dedo o el mouse, quitar el techo y caminar por dentro. Pensado primero para iPhone
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, levantarTabiques, levantarAnexos, cuartosNuevos, cabe, luces, CUARTOS } from './frente.js';
+import { escena, techo, VISTAS, ACABADOS, pisoReal, paredes, levantar, levantarTabiques, levantarAnexos, ponerLamina, cuartosNuevos, cabe, luces, CUARTOS } from './frente.js';
 import { crearPlanificador } from './planificador.js';
 import { crearFoto } from './foto.js';
 import { cielo } from './materiales.js';
@@ -259,8 +259,8 @@ const enPlanta = (p, x) => { p.nodo.updateWorldMatrix(true, false); p.nodo.local
 const aberturas = () => paredes.flatMap(p => [...p.ventanas.filter(v => !v.quitada).map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), false]), ...p.puertas.map(v => [...enPlanta(p, v.x), ...enPlanta(p, v.x + v.w), true, !!v.paso])]);
 const planificador = crearPlanificador({
   ventanas: { leer: leerVentanas, poner: ponerVentanas }, aberturas,
-  aplicar: (ws, anexos) => { levantarTabiques(ws); levantarAnexos(anexos); pintar(); },
-  ver: nombre => { irA('#interior'); ponerTecho(false); avisar(`${nombre}, desde arriba y sin techo. ${AYUDA_LIBRE}`); },
+  aplicar: (ws, anexos, techoNuevo) => { ponerLamina(techoNuevo?.lamina); levantarTabiques(ws); levantarAnexos(anexos); pintar(); },
+  ver: (nombre, conTecho) => { irA('#interior'); ponerTecho(conTecho); avisar(`${nombre}, desde arriba y ${conTecho ? 'con' : 'sin'} techo. ${AYUDA_LIBRE}`); },
 });
 
 const reloj = new THREE.Clock(), foco = new THREE.Vector3();
